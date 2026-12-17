@@ -175,17 +175,18 @@ def tampilkan_menu_rekonsiliasi():
             df_real = df_real[df_real['Nama Satuan Kerja'] == satker_terpilih]
 
         # ------------------------------------------------------------------
-        # KLASIFIKASI PENYEDIA VS SWAKELOLA (SATU ACUAN KONSISTEN)
+        # KLASIFIKASI PENYEDIA VS SWAKELOLA (BERDASARKAN CARA PENGADAAN)
         # ------------------------------------------------------------------
-        kolom_acuan_ren = 'Cara Pengadaan' if df_ren['Cara Pengadaan'].ne('').any() else 'Metode Pengadaan'
-        is_swa_ren = df_ren[kolom_acuan_ren].str.contains('swakelola', na=False, case=False)
+        is_penyedia_ren = df_ren['Cara Pengadaan'].str.contains('penyedia', na=False, case=False)
+        is_swa_ren = df_ren['Cara Pengadaan'].str.contains('swakelola', na=False, case=False) & ~is_penyedia_ren
+        df_ren_penyedia = df_ren[is_penyedia_ren]
         df_ren_swa = df_ren[is_swa_ren]
-        df_ren_penyedia = df_ren[~is_swa_ren]
 
-        kolom_acuan_real = 'Sumber Transaksi' if df_real['Sumber Transaksi'].ne('').any() else 'Metode Pengadaan'
-        is_swa_real = df_real[kolom_acuan_real].str.contains('swakelola', na=False, case=False)
+        kolom_cara_real = 'Cara Pengadaan' if df_real['Cara Pengadaan'].ne('').any() else 'Sumber Transaksi'
+        is_penyedia_real = df_real[kolom_cara_real].str.contains('penyedia', na=False, case=False)
+        is_swa_real = df_real[kolom_cara_real].str.contains('swakelola', na=False, case=False) & ~is_penyedia_real
+        df_real_penyedia = df_real[is_penyedia_real | ~is_swa_real]
         df_real_swa = df_real[is_swa_real]
-        df_real_penyedia = df_real[~is_swa_real]
 
         # Agregasi untuk Metrik Ringkasan Atas
         agg_dict = {val_col: 'sum'}
@@ -336,18 +337,19 @@ def tampilkan_menu_rekonsiliasi():
                 ren_opd = master_ren[master_ren['Nama Satuan Kerja'] == opd]
                 real_opd = master_real[master_real['Nama Satuan Kerja'] == opd]
 
-                acuan_r = 'Cara Pengadaan' if ren_opd['Cara Pengadaan'].ne('').any() else 'Metode Pengadaan'
-                is_r_swa = ren_opd[acuan_r].str.contains('swakelola', na=False, case=False)
-                r_penyedia = ren_opd[~is_r_swa]
+                is_r_pen = ren_opd['Cara Pengadaan'].str.contains('penyedia', na=False, case=False)
+                is_r_swa = ren_opd['Cara Pengadaan'].str.contains('swakelola', na=False, case=False) & ~is_r_pen
+                r_penyedia = ren_opd[is_r_pen]
                 r_swa = ren_opd[is_r_swa]
 
                 rup_pen_pkt, rup_pen_ang = len(r_penyedia), r_penyedia[v_col].sum()
                 rup_swa_pkt, rup_swa_ang = len(r_swa), r_swa[v_col].sum()
 
-                acuan_rl = 'Sumber Transaksi' if real_opd['Sumber Transaksi'].ne('').any() else 'Metode Pengadaan'
-                is_rl_swa = real_opd[acuan_rl].str.contains('swakelola', na=False, case=False)
+                acuan_rl = 'Cara Pengadaan' if real_opd['Cara Pengadaan'].ne('').any() else 'Sumber Transaksi'
+                is_rl_pen = real_opd[acuan_rl].str.contains('penyedia', na=False, case=False)
+                is_rl_swa = real_opd[acuan_rl].str.contains('swakelola', na=False, case=False) & ~is_rl_pen
+                rl_penyedia = real_opd[is_rl_pen | ~is_rl_swa]
                 rl_swa = real_opd[is_rl_swa]
-                rl_penyedia = real_opd[~is_rl_swa]
 
                 real_swa_pkt, real_swa_ang = len(rl_swa), rl_swa[v_col].sum()
                 sesuai_df = rl_penyedia[rl_penyedia[r_col].isin(r_penyedia[r_col])]
