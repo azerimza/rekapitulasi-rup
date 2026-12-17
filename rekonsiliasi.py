@@ -75,28 +75,39 @@ def tampilkan_menu_rekonsiliasi():
                 df_ren = baca_berkas(file_ren)
                 df_real = baca_berkas(file_real)
 
-                # Kamus Pemetaan Kolom Otomatis
+                # Kamus Pemetaan Kolom Otomatis (Anti-Duplikat)
                 for df in [df_ren, df_real]:
                     rename_dict = {}
+                    sudah_dipakai = set()
                     for col in df.columns:
                         col_clean = str(col).strip().lower().replace('_', ' ').replace('.', '')
+                        target = None
                         if col_clean in ['total nilai', 'total nilai (rp)', 'pagu', 'nilai', 'pagu anggaran']:
-                            rename_dict[col] = 'Total Nilai (Rp)'
+                            target = 'Total Nilai (Rp)'
                         elif col_clean in ['kode rup', 'rup', 'id rup', 'kode_rup', 'id_rup']:
-                            rename_dict[col] = 'Kode RUP'
+                            target = 'Kode RUP'
                         elif col_clean in ['nama satuan kerja', 'satuan kerja', 'satker', 'nama satker', 'opd', 'nama opd']:
-                            rename_dict[col] = 'Nama Satuan Kerja'
+                            target = 'Nama Satuan Kerja'
                         elif col_clean in ['metode pengadaan', 'metode', 'metode pemilihan']:
-                            rename_dict[col] = 'Metode Pengadaan'
+                            target = 'Metode Pengadaan'
                         elif col_clean in ['sumber transaksi', 'sumber', 'platform']:
-                            rename_dict[col] = 'Sumber Transaksi'
+                            target = 'Sumber Transaksi'
                         elif col_clean in ['cara pengadaan', 'cara', 'jenis pengadaan', 'kategori']:
-                            rename_dict[col] = 'Cara Pengadaan'
+                            target = 'Cara Pengadaan'
                         elif col_clean in ['nama penyedia', 'penyedia', 'rekanan', 'nama rekanan']:
-                            rename_dict[col] = 'Nama Penyedia'
+                            target = 'Nama Penyedia'
                         elif col_clean in ['nama paket', 'paket', 'kegiatan']:
-                            rename_dict[col] = 'Nama Paket'
+                            target = 'Nama Paket'
+
+                        if target and target not in sudah_dipakai:
+                            rename_dict[col] = target
+                            sudah_dipakai.add(target)
+
                     df.rename(columns=rename_dict, inplace=True)
+
+                # Pastikan tidak ada kolom bernama ganda yang tersisa
+                df_ren = df_ren.loc[:, ~df_ren.columns.duplicated()].copy()
+                df_real = df_real.loc[:, ~df_real.columns.duplicated()].copy()
 
                 val_col = 'Total Nilai (Rp)'
                 rup_col = 'Kode RUP'
