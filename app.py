@@ -1,12 +1,8 @@
 import streamlit as st
-from laporan import tampilkan_menu_laporan
 from perbandingan import tampilkan_menu_perbandingan
 from rekonsiliasi import tampilkan_menu_rekonsiliasi
 from teguran import tampilkan_menu_teguran
 
-# ==============================================================================
-# KONFIGURASI HALAMAN UTAMA
-# ==============================================================================
 st.set_page_config(
     page_title="Audit Center PBJ - Provinsi Lampung",
     page_icon="📊",
@@ -14,19 +10,12 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# ==============================================================================
-# PEMETAAN MENU (ROUTER)
-# ==============================================================================
 MENU_MAPPING = {
-    "📋 Ekstrak & Laporan RUP": tampilkan_menu_laporan,
     "⚖️ Perbandingan OPD": tampilkan_menu_perbandingan,
     "🔄 Rekonsiliasi RUP & Realisasi": tampilkan_menu_rekonsiliasi,
     "🚨 Teguran OPD": tampilkan_menu_teguran,
 }
 
-# ==============================================================================
-# NAVIGASI SIDEBAR
-# ==============================================================================
 with st.sidebar:
     st.title("🏛️ Audit Center PBJ")
     st.caption("Biro Pengadaan Barang dan Jasa\nSetda Provinsi Lampung")
@@ -39,8 +28,5 @@ with st.sidebar:
     )
     st.divider()
 
-# ==============================================================================
-# EKSEKUSI MENU TERPILIH
-# ==============================================================================
 halaman_aktif = MENU_MAPPING[pilihan_menu]
 halaman_aktif()
