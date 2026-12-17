@@ -104,9 +104,14 @@ def buat_excel_lampiran_surat(nama_opd, tanggal_surat, baris_indikator):
 
     fmt_spacer = wb.add_format({'border': 1})
     fmt_meta = wb.add_format({**font_base, 'align': 'left'})
+    fmt_meta_opd = wb.add_format(
+        {**font_base, 'bold': True, 'align': 'left', 'text_wrap': True}
+    )
     fmt_meta_line = wb.add_format({**font_base, 'align': 'left', 'bottom': 6})
 
-    # --- KOP KANAN ATAS (HANYA TANGGAL, TANPA NOMOR) ---
+    # --- KOP KANAN ATAS (NAMA DINAS HURUF BESAR + TANGGAL) ---
+    ws.merge_range('D1:F1', nama_opd.upper(), fmt_meta_opd)
+    ws.set_row(0, 22)
     ws.write('D2', 'Tanggal :', fmt_meta_line)
     ws.write('E2', tanggal_surat, fmt_meta_line)
     ws.write('F2', '', fmt_meta_line)
