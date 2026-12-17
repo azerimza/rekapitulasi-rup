@@ -126,14 +126,45 @@ def tampilkan_menu_laporan():
         )
 
     with tab2:
-        st.dataframe(
-            df_view,
-            use_container_width=False,  # Biar scrollbar horizontal muncul dan mudah digeser
-            hide_index=True,
-            height=450
+        st.caption("Geser bilah di bawah tabel (atau gunakan tombol panah keyboard) untuk melihat semua kolom. Pratinjau menampilkan maksimal 200 baris pertama agar ringan.")
+        df_tampil = df_view.head(200).copy()
+        html_tabel = df_tampil.to_html(index=False, classes="tabel-scroll")
+        st.markdown(
+            f"""
+            <style>
+            .wadah-scroll {{
+                width: 100%;
+                max-height: 450px;
+                overflow-x: auto;
+                overflow-y: auto;
+                border: 1px solid #ddd;
+            }}
+            .tabel-scroll {{
+                border-collapse: collapse;
+                white-space: nowrap;
+                font-size: 13px;
+                width: max-content;
+            }}
+            .tabel-scroll th, .tabel-scroll td {{
+                border: 1px solid #ddd;
+                padding: 6px 10px;
+                text-align: left;
+            }}
+            .tabel-scroll th {{
+                position: sticky;
+                top: 0;
+                background-color: #f0f2f6;
+                z-index: 1;
+            }}
+            </style>
+            <div class="wadah-scroll">
+                {html_tabel}
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
 
-    # Unduh Excel
+    # Unduh Excel (berisi seluruh baris df_view)
     out = io.BytesIO()
     with pd.ExcelWriter(out, engine='xlsxwriter') as writer:
         df_rekap.to_excel(writer, sheet_name='Rekap_OPD', index=False)
