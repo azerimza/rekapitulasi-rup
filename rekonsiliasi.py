@@ -274,6 +274,14 @@ def tampilkan_menu_rekonsiliasi():
         # --- TABEL EKSEKUTIF ---
         st.markdown("---")
         st.subheader("📋 Laporan Ringkasan Executive")
+
+        # KOTAK DEBUG SEMENTARA UNTUK CEK ISI KOLOM CARA PENGADAAN
+        with st.expander("🔍 Cek Isi Kolom Cara Pengadaan (Debug)"):
+            st.write("Isi unik kolom Cara Pengadaan (RUP):", df_ren['Cara Pengadaan'].value_counts(dropna=False))
+            st.write("Total baris RUP sebelum dipisah:", len(df_ren))
+            st.write("Jumlah baris masuk Penyedia:", len(df_ren_penyedia))
+            st.write("Jumlah baris masuk Swakelola:", len(df_ren_swa))
+
         pagu_penyedia = df_ren_penyedia[val_col].sum()
         real_penyedia = df_sesuai['Anggaran_Realisasi'].sum()
         pagu_swa = df_ren_swa[val_col].sum()
