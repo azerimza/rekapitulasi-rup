@@ -98,7 +98,8 @@ def tampilkan_menu_laporan():
     col2.metric("Total Pagu (Rp)", f"Rp {df_view['Total Nilai (Rp)'].sum():,.0f}")
     col3.metric("Jumlah OPD", f"{df_view['Nama Satuan Kerja'].nunique():,}")
 
-    st.markdown("### 🏢 Rekapitulasi per Perangkat Daerah (OPD)")
+    tab1, tab2 = st.tabs(["🏢 Rekap per OPD", "📄 Data RUP Detail (Bisa Digeser)"])
+
     df_rekap = (
         df_view.groupby('Nama Satuan Kerja', as_index=False)
         .agg(
@@ -113,14 +114,24 @@ def tampilkan_menu_laporan():
         .sort_values(by='Total Pagu (Rp)', ascending=False)
     )
 
-    st.dataframe(
-        df_rekap.style.format({
-            'Jumlah Paket': '{:,.0f}',
-            'Total Pagu (Rp)': 'Rp {:,.0f}'
-        }),
-        use_container_width=True,
-        hide_index=True
-    )
+    with tab1:
+        st.dataframe(
+            df_rekap.style.format({
+                'Jumlah Paket': '{:,.0f}',
+                'Total Pagu (Rp)': 'Rp {:,.0f}'
+            }),
+            use_container_width=True,
+            hide_index=True,
+            height=450
+        )
+
+    with tab2:
+        st.dataframe(
+            df_view,
+            use_container_width=False,  # Biar scrollbar horizontal muncul dan mudah digeser
+            hide_index=True,
+            height=450
+        )
 
     # Unduh Excel
     out = io.BytesIO()
