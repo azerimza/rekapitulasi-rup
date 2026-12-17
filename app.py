@@ -1,56 +1,46 @@
 import streamlit as st
+from laporan import tampilkan_menu_laporan
+from perbandingan import tampilkan_menu_perbandingan
+from rekonsiliasi import tampilkan_menu_rekonsiliasi
+from teguran import tampilkan_menu_teguran
 
-# ==========================================
+# ==============================================================================
 # KONFIGURASI HALAMAN UTAMA
-# ==========================================
+# ==============================================================================
 st.set_page_config(
-    page_title="Dasbor Pusat Audit PBJ", page_icon="📊", layout="wide"
+    page_title="Audit Center PBJ - Provinsi Lampung",
+    page_icon="📊",
+    layout="wide",
+    initial_sidebar_state="expanded"
 )
 
-# ==========================================
-# IMPORT MODUL MENU (SAFE IMPORT)
-# ==========================================
-try:
-  from laporan import tampilkan_menu_laporan
-except ImportError:
-  tampilkan_menu_laporan = None
-
-try:
-  from perbandingan import tampilkan_menu_perbandingan
-except ImportError:
-  tampilkan_menu_perbandingan = None
-
-try:
-  from rekonsiliasi import tampilkan_menu_rekonsiliasi
-except ImportError:
-  tampilkan_menu_rekonsiliasi = None
-
-# ==========================================
-# DAFTAR MENU NAVIGASI (SIDEBAR)
-# ==========================================
-st.sidebar.title("🧭 Menu Navigasi")
-
+# ==============================================================================
+# PEMETAAN MENU (ROUTER)
+# ==============================================================================
 MENU_MAPPING = {
-    "📑 Ekstrak Laporan RUP": tampilkan_menu_laporan,
+    "📋 Ekstrak & Laporan RUP": tampilkan_menu_laporan,
     "⚖️ Perbandingan OPD": tampilkan_menu_perbandingan,
-    "🔄 Rekonsiliasi SIRUP & Realisasi": tampilkan_menu_rekonsiliasi,
+    "🔄 Rekonsiliasi RUP & Realisasi": tampilkan_menu_rekonsiliasi,
+    "🚨 Teguran OPD": tampilkan_menu_teguran,
 }
 
-menu_terpilih = st.sidebar.radio(
-    "Pilih Fitur Analisis:", list(MENU_MAPPING.keys())
-)
-st.sidebar.markdown("---")
+# ==============================================================================
+# NAVIGASI SIDEBAR
+# ==============================================================================
+with st.sidebar:
+    st.title("🏛️ Audit Center PBJ")
+    st.caption("Biro Pengadaan Barang dan Jasa\nSetda Provinsi Lampung")
+    st.divider()
 
-# ==========================================
-# ROUTING HALAMAN
-# ==========================================
-fungsi_menu = MENU_MAPPING.get(menu_terpilih)
+    pilihan_menu = st.radio(
+        "Pilih Menu:",
+        options=list(MENU_MAPPING.keys()),
+        index=0
+    )
+    st.divider()
 
-if fungsi_menu is not None:
-  fungsi_menu()
-else:
-  st.error(
-      f"❌ Modul untuk menu **{menu_terpilih}** belum ditemukan atau gagal"
-      " dimuat. Pastikan file `.py` terkait sudah ada di repositori GitHub dan"
-      " memiliki fungsi utamanya."
-  )
+# ==============================================================================
+# EKSEKUSI MENU TERPILIH
+# ==============================================================================
+halaman_aktif = MENU_MAPPING[pilihan_menu]
+halaman_aktif()
