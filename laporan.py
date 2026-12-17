@@ -1,137 +1,480 @@
+from datetime import datetime
+import io
 import pandas as pd
 import streamlit as st
 
 
-def tampilkan_menu_laporan():
-  st.title("📥 Ekstrak Laporan RUP Terfilter")
+def _tanggal_hari_ini_id():
+  bulan_id = {
+      1: 'Januari',
+      2: 'Februari',
+      3: 'Maret',
+      4: 'April',
+      5: 'Mei',
+      6: 'Juni',
+      7: 'Juli',
+      8: 'Agustus',
+      9: 'September',
+      10: 'Oktober',
+      11: 'November',
+      12: 'Desember',
+  }
+  sekarang = datetime.now()
+  return f'{sekarang.day} {bulan_id[sekarang.month]} {sekarang.year}'
 
-  # --- UNGGAH BERKAS MANDIRI DI SIDEBAR ---
-  st.sidebar.header("📂 Unggah Berkas")
-  st.sidebar.info("Unggah 1 berkas RUP untuk diekstrak.")
-  uploaded_file = st.sidebar.file_uploader(
-      "Unggah Data RUP (Excel/CSV)",
-      type=["xlsx", "xls", "csv"],
-      key="uploader_laporan",
+
+def buat_excel_lampiran_surat(nama_opd, tanggal_surat, baris_indikator):
+  out = io.BytesIO()
+  with pd.ExcelWriter(out, engine='xlsxwriter') as writer:
+    wb = writer.book
+    ws = wb.add_worksheet('Lampiran_Surat')
+
+    font_base = {'font_name': 'Arial', 'font_size': 10}
+    fmt_header_tbl = wb.add_format({
+        **font_base,
+        'bold': True,
+        'align': 'center',
+        'valign': 'vcenter',
+        'border': 1,
+    })
+    fmt_opd = wb.add_format({
+        **font_base,
+        'bold': True,
+        'align': 'left',
+        'valign': 'vcenter',
+        'border': 1,
+    })
+
+    # Format Normal (Hitam)
+    fmt_lbl = wb.add_format({
+        **font_base,
+        'align': 'left',
+        'valign': 'vcenter',
+        'text_wrap': True,
+        'border': 1,
+    })
+    fmt_lbl_it = wb.add_format({
+        **font_base,
+        'italic': True,
+        'align': 'left',
+        'valign': 'vcenter',
+        'text_wrap': True,
+        'border': 1,
+    })
+    fmt_int = wb.add_format({
+        **font_base,
+        'num_format': '#,##0',
+        'align': 'right',
+        'valign': 'vcenter',
+        'border': 1,
+    })
+    fmt_pct = wb.add_format({
+        **font_base,
+        'num_format': '0.00%',
+        'align': 'right',
+        'valign': 'vcenter',
+        'border': 1,
+    })
+
+    # Format Merah (Otomatis jika Realisasi kosong / 0)
+    fmt_lbl_red = wb.add_format({
+        **font_base,
+        'font_color': 'red',
+        'align': 'left',
+        'valign': 'vcenter',
+        'text_wrap': True,
+        'border': 1,
+    })
+    fmt_int_red = wb.add_format({
+        **font_base,
+        'font_color': 'red',
+        'num_format': '#,##0',
+        'align': 'right',
+        'valign': 'vcenter',
+        'border': 1,
+    })
+    fmt_pct_red = wb.add_format({
+        **font_base,
+        'font_color': 'red',
+        'num_format': '0.00%',
+        'align': 'right',
+        'valign': 'vcenter',
+        'border': 1,
+    })
+
+    fmt_spacer = wb.add_format({'border': 1})
+    fmt_meta = wb.add_format({**font_base, 'align': 'left'})
+    fmt_meta_opd = wb.add_format({
+        **font_base,
+        'bold': True,
+        'align': 'center',
+        'valign': 'vcenter',
+        'text_wrap': True,
+    })
+    fmt_meta_line = wb.add_format({**font_base, 'align': 'left', 'bottom': 6})
+
+    # --- KOP ATAS (NAMA DINAS HURUF BESAR DI A1:F1 + TANGGAL DI D2:F2) ---
+    ws.merge_range('A1:F1', nama_opd.upper(), fmt_meta_opd)
+    ws.set_row(0, 24)
+    ws.write('D2', 'Tanggal :', fmt_meta_line)
+    ws.write('E2', tanggal_surat, fmt_meta_line)
+    ws.write('F2', '', fmt_meta_line)
+
+    ws.write('A4', 'Data Paket Pengadaan melalui :', fmt_meta)
+
+    # --- HEADER TABEL BERTINGKAT ---
+    ws.merge_range('A5:A6', 'Perangkat Daerah', fmt_header_tbl)
+    ws.merge_range('B5:C5', 'RUP', fmt_header_tbl)
+    ws.write('B6', 'Paket', fmt_header_tbl)
+    ws.write('C6', 'Nilai (Rp.)', fmt_header_tbl)
+    ws.merge_range('D5:E5', 'Realisasi', fmt_header_tbl)
+    ws.write('D6', 'Paket', fmt_header_tbl)
+    ws.write('E6', 'Nilai (Rp.)', fmt_header_tbl)
+    ws.merge_range('F5:F6', 'Persentase\nNilai', fmt_header_tbl)
+
+    # --- BARIS NAMA OPD ---
+    ws.merge_range('A7:F7', nama_opd, fmt_opd)
+
+    # --- ISI BARIS INDIKATOR ---
+    row = 7
+    for item in baris_indikator:
+      rup_pkt = int(item.get('rup_pkt') or 0)
+      rup_val = float(item.get('rup_val') or 0)
+      real_pkt = int(item.get('real_pkt') or 0)
+      real_val = float(item.get('real_val') or 0)
+      persen = (real_val / rup_val) if rup_val > 0 else 0
+
+      # Merah jika realisasi kosong atau 0
+      is_zero = real_pkt == 0 and real_val == 0
+      f_lbl = (
+          fmt_lbl_red
+          if is_zero
+          else (fmt_lbl_it if item.get('italic') else fmt_lbl)
+      )
+      f_int = fmt_int_red if is_zero else fmt_int
+      f_pct = fmt_pct_red if is_zero else fmt_pct
+
+      ws.write(row, 0, item['label'], f_lbl)
+      ws.write(row, 1, rup_pkt, f_int)
+      ws.write(row, 2, rup_val, f_int)
+      ws.write(row, 3, real_pkt, f_int)
+      ws.write(row, 4, real_val, f_int)
+      ws.write(row, 5, persen, f_pct)
+      ws.set_row(row, 30)
+
+      # Baris pemisah kosong seperti di contoh surat
+      row += 1
+      for col in range(6):
+        ws.write(row, col, '', fmt_spacer)
+      ws.set_row(row, 8)
+      row += 1
+
+    ws.set_column(0, 0, 28)
+    ws.set_column(1, 1, 8)
+    ws.set_column(2, 2, 16)
+    ws.set_column(3, 3, 8)
+    ws.set_column(4, 4, 16)
+    ws.set_column(5, 5, 13)
+
+  return out.getvalue()
+
+
+def _rapikan_dataframe(df):
+  rename_dict = {}
+  sudah_dipakai = set()
+  for col in df.columns:
+    col_clean = str(col).strip().lower().replace('_', ' ').replace('.', '')
+    target = None
+    if col_clean in [
+        'total nilai',
+        'total nilai (rp)',
+        'pagu',
+        'nilai',
+        'pagu anggaran',
+    ]:
+      target = 'Total Nilai (Rp)'
+    elif col_clean in ['kode rup', 'rup', 'id rup', 'kode rup']:
+      target = 'Kode RUP'
+    elif col_clean in [
+        'nama satuan kerja',
+        'satuan kerja',
+        'satker',
+        'nama satker',
+        'opd',
+        'nama opd',
+    ]:
+      target = 'Nama Satuan Kerja'
+    elif col_clean in ['metode pengadaan', 'metode', 'metode pemilihan']:
+      target = 'Metode Pengadaan'
+    elif col_clean in ['sumber transaksi', 'sumber', 'platform']:
+      target = 'Sumber Transaksi'
+    elif col_clean in ['cara pengadaan', 'cara', 'kategori']:
+      target = 'Cara Pengadaan'
+    elif col_clean in ['jenis pengadaan', 'jenis']:
+      target = 'Jenis Pengadaan'
+
+    if target and target not in sudah_dipakai:
+      rename_dict[col] = target
+      sudah_dipakai.add(target)
+
+  df = df.rename(columns=rename_dict)
+  df = df.loc[:, ~df.columns.duplicated()].copy()
+
+  val_col = 'Total Nilai (Rp)'
+  rup_col = 'Kode RUP'
+
+  if val_col in df.columns:
+    if df[val_col].dtype == object:
+      df[val_col] = (
+          df[val_col]
+          .astype(str)
+          .str.replace('Rp', '', case=False, regex=False)
+          .str.replace('.', '', regex=False)
+          .str.replace(',', '.', regex=False)
+          .str.strip()
+      )
+    df[val_col] = pd.to_numeric(df[val_col], errors='coerce').fillna(0)
+  else:
+    df[val_col] = 0.0
+
+  if rup_col in df.columns:
+    df[rup_col] = (
+        df[rup_col].astype(str).str.strip().str.replace(r'\.0$', '', regex=True)
+    )
+  else:
+    df[rup_col] = ''
+
+  for col in [
+      'Nama Satuan Kerja',
+      'Cara Pengadaan',
+      'Jenis Pengadaan',
+      'Metode Pengadaan',
+      'Sumber Transaksi',
+  ]:
+    if col in df.columns:
+      df[col] = df[col].fillna('').astype(str).str.strip()
+    else:
+      df[col] = ''
+
+  return df
+
+
+def _hitung_pasangan(
+    df_ren_sub, df_real_pool, rup_col='Kode RUP', val_col='Total Nilai (Rp)'
+):
+  rup_pkt = int(df_ren_sub[rup_col].nunique()) if len(df_ren_sub) > 0 else 0
+  rup_val = float(df_ren_sub[val_col].sum()) if len(df_ren_sub) > 0 else 0.0
+
+  real_match = df_real_pool[df_real_pool[rup_col].isin(df_ren_sub[rup_col])]
+  real_pkt = int(real_match[rup_col].nunique()) if len(real_match) > 0 else 0
+  real_val = float(real_match[val_col].sum()) if len(real_match) > 0 else 0.0
+
+  return rup_pkt, rup_val, real_pkt, real_val
+
+
+def tampilkan_menu_teguran():
+  st.title('🚨 Menu Teguran OPD (Lampiran Surat)')
+  st.write(
+      'Unggah berkas **Data RUP** dan **Data Realisasi** di bilah samping kiri'
+      ' untuk membuat tabel lampiran surat teguran secara otomatis. Baris'
+      ' dengan realisasi kosong (`0`) otomatis berwarna merah.'
   )
 
-  if uploaded_file is None:
+  if 'data_teguran' not in st.session_state:
+    st.session_state.data_teguran = None
+
+  with st.sidebar:
+    st.header('📂 Unggah Berkas Teguran')
+    file_ren = st.file_uploader(
+        '1. Data Perencanaan (RUP)',
+        type=['csv', 'xlsx', 'xls'],
+        key='uploader_teguran_ren',
+    )
+    file_real = st.file_uploader(
+        '2. Data Realisasi',
+        type=['csv', 'xlsx', 'xls'],
+        key='uploader_teguran_real',
+    )
+    tombol_proses = st.button(
+        '🔄 Proses Data Teguran',
+        use_container_width=True,
+        type='primary',
+        key='btn_proses_teguran',
+    )
+    st.divider()
+
+  if file_ren and file_real and tombol_proses:
+    with st.spinner('Membaca dan menghitung indikator dari kedua berkas...'):
+      try:
+
+        def baca_berkas(file_obj):
+          if file_obj.name.lower().endswith('.csv'):
+            return pd.read_csv(file_obj)
+          return pd.read_excel(file_obj)
+
+        df_ren = _rapikan_dataframe(baca_berkas(file_ren))
+        df_real = _rapikan_dataframe(baca_berkas(file_real))
+
+        # Hilangkan duplikasi Kode RUP di Master RUP
+        df_ren = df_ren[df_ren['Kode RUP'].str.lower() != 'nan'].drop_duplicates(
+            subset=['Kode RUP']
+        )
+
+        st.session_state.data_teguran = {'df_ren': df_ren, 'df_real': df_real}
+        st.success('Berkas RUP dan Realisasi berhasil diproses!')
+      except Exception as e:
+        st.error(f'Gagal memproses berkas: {e}')
+
+  if st.session_state.get('data_teguran') is None:
     st.info(
-        "💡 Silakan unggah dokumen Berkas RUP terlebih dahulu pada bilah samping"
-        " kiri."
+        '💡 Silakan unggah **Data RUP** dan **Data Realisasi**, lalu klik'
+        ' **Proses Data Teguran**.'
     )
     return
 
-  try:
-    # Baca Berkas
-    if uploaded_file.name.lower().endswith(".csv"):
-      df = pd.read_csv(uploaded_file)
-    else:
-      df = pd.read_excel(uploaded_file)
+  df_ren_all = st.session_state.data_teguran['df_ren']
+  df_real_all = st.session_state.data_teguran['df_real']
 
-    nama_kolom_B = df.columns[1]
-    nama_kolom_E = df.columns[4]
+  list_opd = sorted([
+      s
+      for s in df_ren_all['Nama Satuan Kerja'].dropna().unique()
+      if str(s).strip() != ''
+  ])
+  if not list_opd:
+    st.warning(
+        'Kolom **Nama Satuan Kerja / OPD** tidak ditemukan atau kosong di'
+        ' berkas RUP.'
+    )
+    return
 
-    # Pemetaan Kategori Metode Pengadaan
-    peta_metode = {
-        "e-purchasing": "E-Purchasing",
-        "pengadaan langsung": "Pengadaan Langsung",
-        "penunjukan langsung": "Penunjukan Langsung",
-        "seleksi": "Seleksi",
-        "tender": "Tender",
-        "dikecualikan": "Dikecualikan",
-    }
-    metode_bersih = df[nama_kolom_E].astype(str).str.strip().str.lower()
-    df["Kategori Final"] = metode_bersih.map(peta_metode).fillna("Swakelola")
-
-    st.write(
-        "Silakan gunakan filter di bilah samping untuk menyaring dan menyortir"
-        " laporan."
+  col1, col2 = st.columns([2, 1])
+  with col1:
+    opd_terpilih = st.selectbox('Pilih Perangkat Daerah (OPD):', list_opd)
+  with col2:
+    tanggal_surat = st.text_input(
+        'Tanggal Surat', value=_tanggal_hari_ini_id()
     )
 
-    # --- FILTER & SORTIR ---
-    st.sidebar.header("⚙️ Pengaturan Ekstrak")
-    list_opd = sorted(df[nama_kolom_B].dropna().unique())
-    pilihan_opd = st.sidebar.multiselect(
-        "Pilih OPD:", options=list_opd, placeholder="Semua OPD"
-    )
-    opsi_sortir = st.sidebar.selectbox(
-        "Sortir Berdasarkan:",
-        [
-            "Nama OPD (A ke Z)",
-            "Total Paket Terbanyak 🔥",
-            "Paket Penyedia Terbanyak",
-            "Paket Swakelola Terbanyak",
-        ],
-    )
+  df_ren = df_ren_all[df_ren_all['Nama Satuan Kerja'] == opd_terpilih].copy()
+  df_real = df_real_all[df_real_all['Nama Satuan Kerja'] == opd_terpilih].copy()
 
-    # Aplikasi Filter
-    df_filtered = df.copy()
-    if pilihan_opd:
-      df_filtered = df_filtered[df_filtered[nama_kolom_B].isin(pilihan_opd)]
+  # Klasifikasi Penyedia vs Swakelola berdasarkan Cara Pengadaan
+  is_penyedia = df_ren['Cara Pengadaan'].str.contains(
+      'penyedia', na=False, case=False
+  )
+  is_swakelola = (
+      df_ren['Cara Pengadaan'].str.contains('swakelola', na=False, case=False)
+      & ~is_penyedia
+  )
 
-    # --- HITUNG REKAPITULASI ---
-    rekap = pd.crosstab(
-        df_filtered[nama_kolom_B], df_filtered["Kategori Final"]
-    ).reset_index()
-    rekap = rekap.rename(columns={nama_kolom_B: "Nama OPD"})
+  ren_penyedia = df_ren[is_penyedia]
+  ren_swakelola = df_ren[is_swakelola]
 
-    kolom_penyedia = [
-        "E-Purchasing",
-        "Pengadaan Langsung",
-        "Penunjukan Langsung",
-        "Seleksi",
-        "Tender",
-        "Dikecualikan",
-    ]
-    for col in kolom_penyedia + ["Swakelola"]:
-      if col not in rekap.columns:
-        rekap[col] = 0
+  # Indikator Standar
+  indikator_def = [
+      ('Realisasi melalui Penyedia', ren_penyedia, False),
+      (
+          'Realisasi Pengadaan Barang',
+          ren_penyedia[
+              ren_penyedia['Jenis Pengadaan'].str.contains(
+                  'barang', na=False, case=False
+              )
+          ],
+          False,
+      ),
+      (
+          'Realisasi Jasa Lainnya',
+          ren_penyedia[
+              ren_penyedia['Jenis Pengadaan'].str.contains(
+                  'jasa lainnya', na=False, case=False
+              )
+          ],
+          False,
+      ),
+      (
+          'Realisasi Pengadaan Langsung',
+          ren_penyedia[
+              ren_penyedia['Metode Pengadaan'].str.contains(
+                  'pengadaan langsung', na=False, case=False
+              )
+          ],
+          False,
+      ),
+      (
+          'Realisasi Pengadaan Dikecualikan',
+          ren_penyedia[
+              ren_penyedia['Metode Pengadaan'].str.contains(
+                  'dikecualikan', na=False, case=False
+              )
+          ],
+          False,
+      ),
+      ('Pencatatan Swakelola', ren_swakelola, False),
+      (
+          'E-Purchasing',
+          ren_penyedia[
+              ren_penyedia['Metode Pengadaan'].str.contains(
+                  'e-purchasing|epurchasing|e purchasing', na=False, case=False
+              )
+          ],
+          True,
+      ),
+  ]
 
-    rekap["Penyedia"] = rekap[kolom_penyedia].sum(axis=1)
-    rekap["Total Paket"] = rekap["Penyedia"] + rekap["Swakelola"]
+  baris_indikator = []
+  for label, sub_ren, is_italic in indikator_def:
+    rup_pkt, rup_val, real_pkt, real_val = _hitung_pasangan(sub_ren, df_real)
+    baris_indikator.append({
+        'label': label,
+        'rup_pkt': rup_pkt,
+        'rup_val': rup_val,
+        'real_pkt': real_pkt,
+        'real_val': real_val,
+        'italic': is_italic,
+    })
 
-    # Aplikasi Sortir
-    if opsi_sortir == "Nama OPD (A ke Z)":
-      rekap = rekap.sort_values(by="Nama OPD", ascending=True)
-    elif opsi_sortir == "Total Paket Terbanyak 🔥":
-      rekap = rekap.sort_values(by="Total Paket", ascending=False)
-    elif opsi_sortir == "Paket Penyedia Terbanyak":
-      rekap = rekap.sort_values(by="Penyedia", ascending=False)
-    elif opsi_sortir == "Paket Swakelola Terbanyak":
-      rekap = rekap.sort_values(by="Swakelola", ascending=False)
+  # --- PRATINJAU TABEL DI STREAMLIT (MERAH JIKA REALISASI KOSONG) ---
+  st.markdown(f'### 📋 Pratinjau Lampiran — **{opd_terpilih}**')
+  df_preview = pd.DataFrame([
+      {
+          'Indikator': b['label'],
+          'RUP Paket': b['rup_pkt'],
+          'RUP Nilai (Rp.)': b['rup_val'],
+          'Realisasi Paket': b['real_pkt'],
+          'Realisasi Nilai (Rp.)': b['real_val'],
+          'Persentase Nilai': (
+              (b['real_val'] / b['rup_val']) if b['rup_val'] > 0 else 0.0
+          ),
+      }
+      for b in baris_indikator
+  ])
 
-    # Susun Kolom Akhir
-    urutan_kolom = [
-        "Nama OPD",
-        "Penyedia",
-        "Swakelola",
-        "E-Purchasing",
-        "Pengadaan Langsung",
-        "Penunjukan Langsung",
-        "Seleksi",
-        "Tender",
-        "Dikecualikan",
-        "Total Paket",
-    ]
-    tabel_siap_cetak = rekap[urutan_kolom].copy()
-    tabel_siap_cetak.insert(0, "No", range(1, len(tabel_siap_cetak) + 1))
+  def highlight_zero(row):
+    if row['Realisasi Paket'] == 0 and row['Realisasi Nilai (Rp.)'] == 0:
+      return ['color: red; font-weight: 600'] * len(row)
+    return [''] * len(row)
 
-    # Tambah Baris Total Keseluruhan
-    total_row = pd.DataFrame(tabel_siap_cetak.sum(numeric_only=True)).T
-    total_row["No"] = ""
-    total_row["Nama OPD"] = "TOTAL KESELURUHAN"
-    laporan_final = pd.concat([tabel_siap_cetak, total_row], ignore_index=True)
+  st.dataframe(
+      df_preview.style.apply(highlight_zero, axis=1).format({
+          'RUP Paket': '{:,.0f}',
+          'RUP Nilai (Rp.)': '{:,.0f}',
+          'Realisasi Paket': '{:,.0f}',
+          'Realisasi Nilai (Rp.)': '{:,.0f}',
+          'Persentase Nilai': '{:.2%}',
+      }),
+      use_container_width=True,
+      hide_index=True,
+  )
 
-    # Tampilkan Tabel
-    st.dataframe(laporan_final, use_container_width=True, hide_index=True)
-
-    # Tombol Download
-    st.download_button(
-        label="📥 Ekstrak & Unduh Laporan (CSV)",
-        data=laporan_final.to_csv(index=False).encode("utf-8"),
-        file_name="Laporan_Audit_RUP.csv",
-        mime="text/csv",
-    )
-
-  except Exception as e:
-    st.error(f"Gagal memproses file RUP: {e}")
+  # --- UNDUH EXCEL LAMPIRAN SURAT ---
+  excel_bytes = buat_excel_lampiran_surat(
+      opd_terpilih, tanggal_surat, baris_indikator
+  )
+  st.download_button(
+      label='📥 Unduh Lampiran Teguran OPD (Excel)',
+      data=excel_bytes,
+      file_name=f"Lampiran_Teguran_{opd_terpilih.replace(' ', '_').replace(',', '')}.xlsx",
+      mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      type='primary',
+      use_container_width=True,
+  )
