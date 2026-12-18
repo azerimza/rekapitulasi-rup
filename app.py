@@ -15,15 +15,15 @@ st.set_page_config(
 )
 
 # ==============================================================================
-# WATERMARK / CREDIT POJOK KIRI BAWAH
+# WATERMARK / CREDIT POJOK KANAN ATAS
 # ==============================================================================
 st.markdown(
     """
     <style>
     .credit-pojok {
         position: fixed;
-        bottom: 1rem;
-        left: 1rem;
+        top: 3.8rem;
+        right: 1.5rem;
         z-index: 9999;
         font-size: 13px;
         color: #555;
