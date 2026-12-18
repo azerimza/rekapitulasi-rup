@@ -58,9 +58,9 @@ def _rapikan_dataframe(df):
             any(k in col_clean for k in [
                 'nama satuan kerja', 'nama satker', 'nama perangkat daerah',
                 'nama opd', 'nama skpd', 'satuan kerja', 'perangkat daerah',
-                'unit kerja', 'skpd', 'opd', 'instansi'
+                'unit kerja', 'skpd', 'opd'
             ])
-            and not any(x in col_clean for x in ['kode', 'id ', 'no '])
+            and not any(x in col_clean for x in ['kode', 'id ', 'no ', 'instansi', 'klpd', 'k/l/pd'])
         ):
             target = 'Nama Satuan Kerja'
         elif col_clean in ['metode pengadaan', 'metode', 'metode pemilihan']:
@@ -556,15 +556,27 @@ def tampilkan_menu_metode():
         st.error(f"Gagal membaca berkas: {e}")
         return
 
-    list_opd = ["Semua Satuan Kerja"] + sorted(
+    # Jika kolom Nama Satuan Kerja kosong/belum terdeteksi, beri pilihan kolom manual
+    list_opd_unik = sorted(
         [s for s in df_rup['Nama Satuan Kerja'].dropna().unique() if str(s).strip() != '']
     )
+    if len(list_opd_unik) == 0:
+        st.warning("⚠️ Kolom Nama OPD/Satker belum terdeteksi otomatis dari file RUP.")
+        kolom_kandidat = [c for c in df_rup.columns if c not in ['Total Nilai (Rp)', 'Kode RUP', 'Nama Satuan Kerja']]
+        if kolom_kandidat:
+            kolom_opd_manual = st.selectbox(
+                "Pilih kolom yang berisi **Nama Perangkat Daerah / OPD**:",
+                options=kolom_kandidat,
+                key="pilih_kolom_opd_manual",
+            )
+            df_rup['Nama Satuan Kerja'] = df_rup[kolom_opd_manual].fillna('').astype(str).str.strip()
+            if df_real is not None and kolom_opd_manual in df_real.columns:
+                df_real['Nama Satuan Kerja'] = df_real[kolom_opd_manual].fillna('').astype(str).str.strip()
+            list_opd_unik = sorted(
+                [s for s in df_rup['Nama Satuan Kerja'].dropna().unique() if str(s).strip() != '']
+            )
 
-    if len(list_opd) <= 1:
-        st.warning(
-            f"Kolom OPD/Satker belum terdeteksi atau kosong. "
-            f"Kolom yang ada di file RUP: {list(df_rup.columns)}"
-        )
+    list_opd = ["Semua Satuan Kerja"] + list_opd_unik
 
     col_opd, col_tgl = st.columns([2, 1])
     with col_opd:
