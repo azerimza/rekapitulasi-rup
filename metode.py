@@ -513,16 +513,18 @@ def _buat_excel_lengkap(
     return out.getvalue()
 
 
-def _buat_excel_paket_terfilter(df_paket):
+def _buat_excel_paket_pisah(df_sudah, df_belum):
     out = io.BytesIO()
     with pd.ExcelWriter(out, engine='xlsxwriter') as writer:
-        df_paket.to_excel(writer, sheet_name='Paket_Terfilter', index=False)
-        ws = writer.sheets['Paket_Terfilter']
-        ws.set_column(0, 0, 15)
-        ws.set_column(1, 1, 45)
-        ws.set_column(2, 5, 22)
-        ws.set_column(6, 7, 18)
-        ws.set_column(8, 8, 18)
+        df_sudah.to_excel(writer, sheet_name='Sudah_Realisasi', index=False)
+        df_belum.to_excel(writer, sheet_name='Belum_Realisasi', index=False)
+        for nm in ['Sudah_Realisasi', 'Belum_Realisasi']:
+            ws = writer.sheets[nm]
+            ws.set_column(0, 0, 15)
+            ws.set_column(1, 1, 45)
+            ws.set_column(2, 5, 22)
+            ws.set_column(6, 7, 18)
+            ws.set_column(8, 8, 18)
     return out.getvalue()
 
 
@@ -652,62 +654,64 @@ def tampilkan_menu_metode():
         )
 
     with tab3:
-        st.markdown("### 📦 Daftar Paket per Sumber Transaksi / Metode Pengadaan")
+        st.markdown("### 📦 Daftar Paket: Sudah Realisasi vs Belum Realisasi")
 
         mode_filter = st.radio(
-            "Tampilkan berdasarkan:",
-            options=["Sumber Transaksi", "Metode Pengadaan"],
+            "Filter berdasarkan:",
+            options=["Metode Pengadaan", "Sumber Transaksi"],
             horizontal=True,
             key="mode_filter_detail_paket"
         )
 
-        f1, f2 = st.columns([2, 1])
         df_pkt_view = df_detail_paket.copy()
-
-        with f1:
-            if mode_filter == "Sumber Transaksi":
-                opsi = ["Semua Sumber Transaksi"] + sorted(
-                    [x for x in df_detail_paket['SUMBER TRANSAKSI'].unique() if str(x).strip() != '']
-                )
-                pilihan_utama = st.selectbox("Pilih Sumber Transaksi:", opsi, key="pilih_sumber_trx")
-                if pilihan_utama != "Semua Sumber Transaksi":
-                    df_pkt_view = df_pkt_view[df_pkt_view['SUMBER TRANSAKSI'] == pilihan_utama]
-            else:
-                opsi = ["Semua Metode Pengadaan"] + sorted(
-                    [x for x in df_detail_paket['METODE PENGADAAN'].unique() if str(x).strip() != '']
-                )
-                pilihan_utama = st.selectbox("Pilih Metode Pengadaan:", opsi, key="pilih_metode_pgd")
-                if pilihan_utama != "Semua Metode Pengadaan":
-                    df_pkt_view = df_pkt_view[df_pkt_view['METODE PENGADAAN'] == pilihan_utama]
-
-        with f2:
-            pilih_status = st.selectbox(
-                "Filter Status:",
-                ["Semua Status", "Sudah Realisasi", "Belum Realisasi"],
-                key="filter_detail_status"
+        if mode_filter == "Sumber Transaksi":
+            opsi = ["Semua Sumber Transaksi"] + sorted(
+                [x for x in df_detail_paket['SUMBER TRANSAKSI'].unique() if str(x).strip() != '']
             )
-            if pilih_status != "Semua Status":
-                df_pkt_view = df_pkt_view[df_pkt_view['STATUS'] == pilih_status]
+            pilihan_utama = st.selectbox("Pilih Sumber Transaksi:", opsi, key="pilih_sumber_trx")
+            if pilihan_utama != "Semua Sumber Transaksi":
+                df_pkt_view = df_pkt_view[df_pkt_view['SUMBER TRANSAKSI'] == pilihan_utama]
+        else:
+            opsi = ["Semua Metode Pengadaan"] + sorted(
+                [x for x in df_detail_paket['METODE PENGADAAN'].unique() if str(x).strip() != '']
+            )
+            default_idx = opsi.index("PENGADAAN LANGSUNG") if "PENGADAAN LANGSUNG" in opsi else 0
+            pilihan_utama = st.selectbox("Pilih Metode Pengadaan:", opsi, index=default_idx, key="pilih_metode_pgd")
+            if pilihan_utama != "Semua Metode Pengadaan":
+                df_pkt_view = df_pkt_view[df_pkt_view['METODE PENGADAAN'] == pilihan_utama]
 
-        m1, m2, m3 = st.columns(3)
-        m1.metric("Jumlah Paket", f"{len(df_pkt_view):,}")
-        m2.metric("Total Pagu RUP", f"Rp {df_pkt_view['PAGU RUP (Rp)'].sum():,.0f}")
-        m3.metric("Total Realisasi", f"Rp {df_pkt_view['REALISASI (Rp)'].sum():,.0f}")
+        df_sudah = df_pkt_view[df_pkt_view['STATUS'] == 'Sudah Realisasi'].copy()
+        df_belum = df_pkt_view[df_pkt_view['STATUS'] == 'Belum Realisasi'].copy()
 
-        st.dataframe(
-            df_pkt_view.style.format({
-                'PAGU RUP (Rp)': '{:,.0f}',
-                'REALISASI (Rp)': '{:,.0f}',
-            }),
-            use_container_width=True,
-            hide_index=True,
-            height=450,
-        )
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Total Paket", f"{len(df_pkt_view):,}")
+        m2.metric("✅ Sudah Realisasi", f"{len(df_sudah):,} Paket")
+        m3.metric("⏳ Belum Realisasi", f"{len(df_belum):,} Paket")
+        m4.metric("Total Realisasi", f"Rp {df_sudah['REALISASI (Rp)'].sum():,.0f}")
 
-        excel_pkt_bytes = _buat_excel_paket_terfilter(df_pkt_view)
+        st.divider()
+        st.subheader(f"✅ Paket Sudah Realisasi ({len(df_sudah)} Paket)")
+        if len(df_sudah) > 0:
+            st.dataframe(
+                df_sudah.style.format({'PAGU RUP (Rp)': '{:,.0f}', 'REALISASI (Rp)': '{:,.0f}'}),
+                use_container_width=True, hide_index=True
+            )
+        else:
+            st.info(f"Belum ada paket **{pilihan_utama}** yang terealisasi.")
+
+        st.subheader(f"⏳ Paket Belum Realisasi ({len(df_belum)} Paket)")
+        if len(df_belum) > 0:
+            st.dataframe(
+                df_belum.style.format({'PAGU RUP (Rp)': '{:,.0f}', 'REALISASI (Rp)': '{:,.0f}'}),
+                use_container_width=True, hide_index=True
+            )
+        else:
+            st.success(f"Semua paket **{pilihan_utama}** sudah terealisasi.")
+
+        excel_pkt_bytes = _buat_excel_paket_pisah(df_sudah, df_belum)
         nama_file_filter = pilihan_utama.replace(' ', '_')
         st.download_button(
-            label=f"📥 Unduh Daftar Paket Ini ({len(df_pkt_view)} Paket - Excel)",
+            label=f"📥 Unduh Paket {pilihan_utama} (Excel - 2 Sheet: Sudah & Belum)",
             data=excel_pkt_bytes,
             file_name=f"Detail_Paket_{nama_file_filter}_{opd_terpilih.replace(' ', '_')}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
