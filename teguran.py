@@ -218,14 +218,17 @@ def _hitung_semua_indikator(df_ren, df_real):
     ren_penyedia = df_ren[is_penyedia]
     ren_swakelola = df_ren[is_swakelola]
 
+    # Urutan & daftar 9 indikator sesuai lampiran surat lengkap
     indikator_def = [
         ('Realisasi melalui Penyedia', ren_penyedia, False),
+        ('Realisasi Pengadaan Konstruksi', ren_penyedia[ren_penyedia['Jenis Pengadaan'].str.contains('konstruksi', na=False, case=False)], False),
+        ('Realisasi Pengadaan Konsultansi', ren_penyedia[ren_penyedia['Jenis Pengadaan'].str.contains('konsultansi', na=False, case=False)], False),
         ('Realisasi Pengadaan Barang', ren_penyedia[ren_penyedia['Jenis Pengadaan'].str.contains('barang', na=False, case=False)], False),
         ('Realisasi Jasa Lainnya', ren_penyedia[ren_penyedia['Jenis Pengadaan'].str.contains('jasa lainnya', na=False, case=False)], False),
+        ('Tender', ren_penyedia[ren_penyedia['Metode Pengadaan'].str.contains('tender', na=False, case=False) & ~ren_penyedia['Metode Pengadaan'].str.contains('seleksi', na=False, case=False)], False),
         ('Realisasi Pengadaan Langsung', ren_penyedia[ren_penyedia['Metode Pengadaan'].str.contains('pengadaan langsung', na=False, case=False)], False),
-        ('Realisasi Pengadaan Dikecualikan', ren_penyedia[ren_penyedia['Metode Pengadaan'].str.contains('dikecualikan', na=False, case=False)], False),
-        ('Pencatatan Swakelola', ren_swakelola, False),
         ('E-Purchasing', ren_penyedia[ren_penyedia['Metode Pengadaan'].str.contains('e-purchasing|epurchasing|e purchasing', na=False, case=False)], True),
+        ('Pencatatan Swakelola', ren_swakelola, False),
     ]
 
     baris = []
