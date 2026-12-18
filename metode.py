@@ -4,6 +4,8 @@ import pandas as pd
 import streamlit as st
 
 
+BATAS_PENCATATAN = 50_000_000
+
 DAFTAR_CARA = [
     "PENYEDIA",
     "SWAKELOLA",
@@ -52,7 +54,7 @@ def _rapikan_dataframe(df):
             target = 'Total Nilai (Rp)'
         elif col_clean in ['kode rup', 'rup', 'id rup']:
             target = 'Kode RUP'
-        elif col_clean in ['nama satuan kerja', 'satuan kerja', 'satker', 'nama satker', 'opd', 'nama opd']:
+        elif any(k in col_clean for k in ['satuan kerja', 'satker', 'perangkat daerah', 'opd', 'skpd', 'unit kerja', 'instansi']):
             target = 'Nama Satuan Kerja'
         elif col_clean in ['metode pengadaan', 'metode', 'metode pemilihan']:
             target = 'Metode Pengadaan'
@@ -148,6 +150,21 @@ def _normalisasi_jenis(teks):
     return 'LAINNYA'
 
 
+def _pisah_nt_dan_pencatatan(df_sub):
+    """Pisahkan paket menjadi (Non Tender / Transaksional, Pencatatan / Manual).
+    Aturan: < Rp 50.000.000 atau mengandung 'pencatatan'/'manual' -> Pencatatan Non Tender.
+    """
+    if df_sub is None or len(df_sub) == 0:
+        kosong = pd.DataFrame(columns=df_sub.columns) if df_sub is not None else pd.DataFrame()
+        return kosong, kosong
+
+    is_sumber_cat = df_sub['Sumber Transaksi'].str.contains('pencatatan|manual', na=False, case=False)
+    is_dibawah_50jt = df_sub['Total Nilai (Rp)'] < BATAS_PENCATATAN
+    is_pencatatan = is_sumber_cat | is_dibawah_50jt
+
+    return df_sub[~is_pencatatan].copy(), df_sub[is_pencatatan].copy()
+
+
 def _hitung_tabel_s1(df_src, kolom_std, daftar_kategori, nama_kolom_label):
     total_pagu = float(df_src['Total Nilai (Rp)'].sum())
     baris = []
@@ -186,8 +203,8 @@ def _agregat_pasangan(df_ren_sub, df_real_sub):
 
 def _hitung_realisasi_sumber(df_ren, df_real):
     def _filter_real(ren_sub, keyword_sumber=None):
-        if df_real is None or len(df_real) == 0:
-            return pd.DataFrame()
+        if df_real is None or len(df_real) == 0 or len(ren_sub) == 0:
+            return pd.DataFrame(columns=df_real.columns) if df_real is not None else pd.DataFrame()
         m = df_real[df_real['Kode RUP'].isin(ren_sub['Kode RUP'])]
         if keyword_sumber:
             m = m[m['Sumber Transaksi'].str.contains(keyword_sumber, na=False, case=False)]
@@ -202,21 +219,19 @@ def _hitung_realisasi_sumber(df_ren, df_real):
     ren_seleksi = df_ren[df_ren['Metode Standar'] == 'SELEKSI']
     ren_tc = df_ren[df_ren['Metode Standar'] == 'TENDER CEPAT']
 
-    # Agregat Realisasi per sumber transaksi
+    # Pisahkan RUP Non Tender (>= 50 jt) vs Pencatatan Non Tender (< 50 jt)
+    ren_pl_nt, ren_pl_cat = _pisah_nt_dan_pencatatan(ren_pl)
+    ren_pnl_nt, ren_pnl_cat = _pisah_nt_dan_pencatatan(ren_pnl)
+
+    # Realisasi E-Purchasing
     r_katalog = _filter_real(ren_ep, 'katalog|e-katalog|ekatalog')
     r_toko = _filter_real(ren_ep, 'toko daring|belapengadaan')
     if len(r_katalog) == 0 and len(r_toko) == 0 and df_real is not None and len(df_real) > 0:
         r_katalog = _filter_real(ren_ep)
 
-    r_pl_nt = _filter_real(ren_pl, 'non tender|spse|transaksional')
-    r_pl_cat = _filter_real(ren_pl, 'pencatatan|manual')
-    if len(r_pl_nt) == 0 and len(r_pl_cat) == 0 and df_real is not None and len(df_real) > 0:
-        r_pl_nt = _filter_real(ren_pl)
-
-    r_pnl_nt = _filter_real(ren_pnl, 'non tender|spse|transaksional')
-    r_pnl_cat = _filter_real(ren_pnl, 'pencatatan|manual')
-    if len(r_pnl_nt) == 0 and len(r_pnl_cat) == 0 and df_real is not None and len(df_real) > 0:
-        r_pnl_nt = _filter_real(ren_pnl)
+    # Realisasi Non Tender vs Pencatatan Non Tender (< 50 jt atau bertanda pencatatan/manual)
+    r_pl_nt, r_pl_cat = _pisah_nt_dan_pencatatan(_filter_real(ren_pl))
+    r_pnl_nt, r_pnl_cat = _pisah_nt_dan_pencatatan(_filter_real(ren_pnl))
 
     r_dik = _filter_real(ren_dik)
     r_swak = _filter_real(ren_swak)
@@ -224,16 +239,20 @@ def _hitung_realisasi_sumber(df_ren, df_real):
     r_seleksi = _filter_real(ren_seleksi)
     r_tc = _filter_real(ren_tc)
 
+    def _gabung(dfs):
+        valid = [d for d in dfs if d is not None and len(d) > 0]
+        return pd.concat(valid, ignore_index=True) if valid else pd.DataFrame(columns=df_ren.columns)
+
     rows = [
         ('1', 'E-PURCHASING', *_agregat_pasangan(ren_ep, _filter_real(ren_ep))),
         ('', '  - KATALOG ELEKTRONIK', *_agregat_pasangan(ren_ep, r_katalog)),
         ('', '  - TOKO DARING', *_agregat_pasangan(pd.DataFrame(columns=df_ren.columns), r_toko)),
-        ('2', 'NON TENDER', *_agregat_pasangan(pd.concat([ren_pl, ren_pnl]), pd.concat([r_pl_nt, r_pnl_nt]) if len(r_pl_nt) or len(r_pnl_nt) else pd.DataFrame())),
-        ('', '  - PENGADAAN LANGSUNG', *_agregat_pasangan(ren_pl, r_pl_nt)),
-        ('', '  - PENUNJUKAN LANGSUNG', *_agregat_pasangan(ren_pnl, r_pnl_nt)),
-        ('3', 'PENCATATAN NON TENDER', *_agregat_pasangan(ren_dik, pd.concat([r_pl_cat, r_pnl_cat, r_dik]) if len(r_pl_cat) or len(r_pnl_cat) or len(r_dik) else pd.DataFrame())),
-        ('', '  - PENGADAAN LANGSUNG', *_agregat_pasangan(pd.DataFrame(columns=df_ren.columns), r_pl_cat)),
-        ('', '  - PENUNJUKAN LANGSUNG', *_agregat_pasangan(pd.DataFrame(columns=df_ren.columns), r_pnl_cat)),
+        ('2', 'NON TENDER', *_agregat_pasangan(_gabung([ren_pl_nt, ren_pnl_nt]), _gabung([r_pl_nt, r_pnl_nt]))),
+        ('', '  - PENGADAAN LANGSUNG', *_agregat_pasangan(ren_pl_nt, r_pl_nt)),
+        ('', '  - PENUNJUKAN LANGSUNG', *_agregat_pasangan(ren_pnl_nt, r_pnl_nt)),
+        ('3', 'PENCATATAN NON TENDER', *_agregat_pasangan(_gabung([ren_pl_cat, ren_pnl_cat, ren_dik]), _gabung([r_pl_cat, r_pnl_cat, r_dik]))),
+        ('', '  - PENGADAAN LANGSUNG', *_agregat_pasangan(ren_pl_cat, r_pl_cat)),
+        ('', '  - PENUNJUKAN LANGSUNG', *_agregat_pasangan(ren_pnl_cat, r_pnl_cat)),
         ('', '  - DIKECUALIKAN', *_agregat_pasangan(ren_dik, r_dik)),
         ('4', 'PENCATATAN SWAKELOLA', *_agregat_pasangan(ren_swak, r_swak)),
         ('5', 'TENDER', *_agregat_pasangan(ren_tender, r_tender)),
@@ -248,34 +267,27 @@ def _hitung_realisasi_sumber(df_ren, df_real):
 
 
 def _hitung_realisasi_metode(df_ren, df_real):
-    def _filter_real(ren_sub, keyword_sumber=None):
-        if df_real is None or len(df_real) == 0:
-            return pd.DataFrame()
-        m = df_real[df_real['Kode RUP'].isin(ren_sub['Kode RUP'])]
-        if keyword_sumber:
-            m = m[m['Sumber Transaksi'].str.contains(keyword_sumber, na=False, case=False)]
-        return m
+    def _filter_real(ren_sub):
+        if df_real is None or len(df_real) == 0 or len(ren_sub) == 0:
+            return pd.DataFrame(columns=df_real.columns) if df_real is not None else pd.DataFrame()
+        return df_real[df_real['Kode RUP'].isin(ren_sub['Kode RUP'])]
 
     ren_pl = df_ren[df_ren['Metode Standar'] == 'PENGADAAN LANGSUNG']
     ren_pnl = df_ren[df_ren['Metode Standar'] == 'PENUNJUKAN LANGSUNG']
 
-    r_pl_trx = _filter_real(ren_pl, 'non tender|spse|transaksional')
-    r_pl_man = _filter_real(ren_pl, 'pencatatan|manual')
-    if len(r_pl_trx) == 0 and len(r_pl_man) == 0 and df_real is not None and len(df_real) > 0:
-        r_pl_trx = _filter_real(ren_pl)
+    ren_pl_trx, ren_pl_man = _pisah_nt_dan_pencatatan(ren_pl)
+    ren_pnl_trx, ren_pnl_man = _pisah_nt_dan_pencatatan(ren_pnl)
 
-    r_pnl_trx = _filter_real(ren_pnl, 'non tender|spse|transaksional')
-    r_pnl_man = _filter_real(ren_pnl, 'pencatatan|manual')
-    if len(r_pnl_trx) == 0 and len(r_pnl_man) == 0 and df_real is not None and len(df_real) > 0:
-        r_pnl_trx = _filter_real(ren_pnl)
+    r_pl_trx, r_pl_man = _pisah_nt_dan_pencatatan(_filter_real(ren_pl))
+    r_pnl_trx, r_pnl_man = _pisah_nt_dan_pencatatan(_filter_real(ren_pnl))
 
     daftar = [
         ('1', 'TENDER', df_ren[df_ren['Metode Standar'] == 'TENDER'], None),
         ('2', 'E-PURCHASING', df_ren[df_ren['Metode Standar'] == 'E-PURCHASING'], None),
-        ('3', 'PENGADAAN LANGSUNG TRANSAKSIONAL', ren_pl, r_pl_trx),
-        ('', 'PENGADAAN LANGSUNG MANUAL', pd.DataFrame(columns=df_ren.columns), r_pl_man),
-        ('4', 'PENUNJUKAN LANGSUNG TRANSAKSIONAL', ren_pnl, r_pnl_trx),
-        ('', 'PENUNJUKAN LANGSUNG MANUAL', pd.DataFrame(columns=df_ren.columns), r_pnl_man),
+        ('3', 'PENGADAAN LANGSUNG TRANSAKSIONAL', ren_pl_trx, r_pl_trx),
+        ('', 'PENGADAAN LANGSUNG MANUAL', ren_pl_man, r_pl_man),
+        ('4', 'PENUNJUKAN LANGSUNG TRANSAKSIONAL', ren_pnl_trx, r_pnl_trx),
+        ('', 'PENUNJUKAN LANGSUNG MANUAL', ren_pnl_man, r_pnl_man),
         ('5', 'DIKECUALIKAN', df_ren[df_ren['Metode Standar'] == 'DIKECUALIKAN'], None),
         ('6', 'SELEKSI', df_ren[df_ren['Metode Standar'] == 'SELEKSI'], None),
         ('7', 'TENDER CEPAT', df_ren[df_ren['Metode Standar'] == 'TENDER CEPAT'], None),
@@ -439,7 +451,8 @@ def tampilkan_menu_metode():
     st.title("📊 Kertas Kerja PIC (RUP & Realisasi)")
     st.write(
         "Unggah berkas **Data Perencanaan (RUP)** dan **Data Realisasi** untuk menghasilkan "
-        "**Kertas Kerja Person In Charge (PIC)** lengkap dalam 2 sheet Excel."
+        "**Kertas Kerja Person In Charge (PIC)** lengkap dalam 2 sheet Excel. "
+        "Paket Pengadaan Langsung / Penunjukan Langsung **< Rp 50.000.000** otomatis masuk ke **Pencatatan Non Tender / Manual**."
     )
 
     with st.sidebar:
@@ -467,6 +480,12 @@ def tampilkan_menu_metode():
     list_opd = ["Semua Satuan Kerja"] + sorted(
         [s for s in df_rup['Nama Satuan Kerja'].dropna().unique() if str(s).strip() != '']
     )
+
+    if len(list_opd) <= 1:
+        st.warning(
+            f"Kolom OPD/Satker belum terdeteksi atau kosong. "
+            f"Kolom yang ada di file RUP: {list(df_rup.columns)}"
+        )
 
     col_opd, col_tgl = st.columns([2, 1])
     with col_opd:
