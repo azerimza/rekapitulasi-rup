@@ -15,6 +15,33 @@ st.set_page_config(
 )
 
 # ==============================================================================
+# WATERMARK / CREDIT POJOK KANAN ATAS
+# ==============================================================================
+st.markdown(
+    """
+    <style>
+    .credit-pojok {
+        position: fixed;
+        top: 3.8rem;
+        right: 1.5rem;
+        z-index: 9999;
+        font-size: 13px;
+        color: #555;
+        background-color: rgba(240, 242, 246, 0.9);
+        padding: 4px 12px;
+        border-radius: 20px;
+        border: 1px solid #d0d7de;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    }
+    </style>
+    <div class="credit-pojok">
+        ✨ Dikembangkan oleh <b>Reza Saputra Azmi</b>
+    </div>
+    """,
+    unsafe_allow_html=True
+)
+
+# ==============================================================================
 # PEMETAAN MENU (ROUTER)
 # ==============================================================================
 MENU_MAPPING = {
@@ -38,7 +65,6 @@ with st.sidebar:
         index=0
     )
     st.divider()
-    st.caption("✨ Dikembangkan oleh **Reza Saputra Azmi**")
 
 # ==============================================================================
 # EKSEKUSI MENU TERPILIH
