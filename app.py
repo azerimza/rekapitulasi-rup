@@ -15,15 +15,15 @@ st.set_page_config(
 )
 
 # ==============================================================================
-# WATERMARK / CREDIT POJOK KANAN ATAS
+# WATERMARK / CREDIT POJOK KIRI BAWAH
 # ==============================================================================
 st.markdown(
     """
     <style>
     .credit-pojok {
         position: fixed;
-        top: 3.8rem;
-        right: 1.5rem;
+        bottom: 1rem;
+        left: 1rem;
         z-index: 9999;
         font-size: 13px;
         color: #555;
@@ -35,7 +35,7 @@ st.markdown(
     }
     </style>
     <div class="credit-pojok">
-        Dikembangkan oleh <b>azerimza</b>
+        ✨ Dikembangkan oleh <b>Reza Saputra Azmi</b>
     </div>
     """,
     unsafe_allow_html=True
