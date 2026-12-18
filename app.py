@@ -15,23 +15,25 @@ st.set_page_config(
 )
 
 # ==============================================================================
-# WATERMARK / CREDIT POJOK KANAN ATAS
+# WATERMARK / CREDIT BAWAH TENGAH
 # ==============================================================================
 st.markdown(
     """
     <style>
     .credit-pojok {
         position: fixed;
-        top: 3.8rem;
-        right: 1.5rem;
+        bottom: 1rem;
+        left: 50%;
+        transform: translateX(-50%);
         z-index: 9999;
         font-size: 13px;
         color: #555;
         background-color: rgba(240, 242, 246, 0.9);
-        padding: 4px 12px;
+        padding: 4px 14px;
         border-radius: 20px;
         border: 1px solid #d0d7de;
         box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+        white-space: nowrap;
     }
     </style>
     <div class="credit-pojok">
