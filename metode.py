@@ -64,6 +64,8 @@ def _rapikan_dataframe(df):
             target = 'Jenis Pengadaan'
         elif col_clean in ['sumber transaksi', 'sumber', 'platform']:
             target = 'Sumber Transaksi'
+        elif col_clean in ['nama paket', 'paket', 'kegiatan', 'nama pekerjaan']:
+            target = 'Nama Paket'
 
         if target and target not in sudah_dipakai:
             rename_dict[col] = target
@@ -90,7 +92,7 @@ def _rapikan_dataframe(df):
     else:
         df['Kode RUP'] = ''
 
-    for col in ['Nama Satuan Kerja', 'Metode Pengadaan', 'Cara Pengadaan', 'Jenis Pengadaan', 'Sumber Transaksi']:
+    for col in ['Nama Satuan Kerja', 'Nama Paket', 'Metode Pengadaan', 'Cara Pengadaan', 'Jenis Pengadaan', 'Sumber Transaksi']:
         if col in df.columns:
             df[col] = df[col].fillna('').astype(str).str.strip()
         else:
@@ -219,17 +221,14 @@ def _hitung_realisasi_sumber(df_ren, df_real):
     ren_seleksi = df_ren[df_ren['Metode Standar'] == 'SELEKSI']
     ren_tc = df_ren[df_ren['Metode Standar'] == 'TENDER CEPAT']
 
-    # Pisahkan RUP Non Tender (>= 50 jt) vs Pencatatan Non Tender (< 50 jt)
     ren_pl_nt, ren_pl_cat = _pisah_nt_dan_pencatatan(ren_pl)
     ren_pnl_nt, ren_pnl_cat = _pisah_nt_dan_pencatatan(ren_pnl)
 
-    # Realisasi E-Purchasing
     r_katalog = _filter_real(ren_ep, 'katalog|e-katalog|ekatalog')
     r_toko = _filter_real(ren_ep, 'toko daring|belapengadaan')
     if len(r_katalog) == 0 and len(r_toko) == 0 and df_real is not None and len(df_real) > 0:
         r_katalog = _filter_real(ren_ep)
 
-    # Realisasi Non Tender vs Pencatatan Non Tender (< 50 jt atau bertanda pencatatan/manual)
     r_pl_nt, r_pl_cat = _pisah_nt_dan_pencatatan(_filter_real(ren_pl))
     r_pnl_nt, r_pnl_cat = _pisah_nt_dan_pencatatan(_filter_real(ren_pnl))
 
@@ -308,6 +307,59 @@ def _hitung_realisasi_metode(df_ren, df_real):
     ])
 
 
+def _buat_detail_paket(df_ren, df_real):
+    """Gabungkan data RUP per paket dengan total realisasinya berdasarkan Kode RUP."""
+    df_out = df_ren.copy()
+
+    def _label_kategori(row):
+        m = row['Metode Standar']
+        c = row['Cara Standar']
+        if c == 'SWAKELOLA':
+            return 'PENCATATAN SWAKELOLA'
+        if m in ['PENGADAAN LANGSUNG', 'PENUNJUKAN LANGSUNG']:
+            is_cat = (
+                'pencatatan' in str(row['Sumber Transaksi']).lower()
+                or 'manual' in str(row['Sumber Transaksi']).lower()
+                or row['Total Nilai (Rp)'] < BATAS_PENCATATAN
+            )
+            return 'PENCATATAN NON TENDER' if is_cat else 'NON TENDER (TRANSAKSIONAL)'
+        if m == 'DIKECUALIKAN':
+            return 'PENCATATAN NON TENDER'
+        return m
+
+    df_out['KATEGORI TRANSAKSI'] = df_out.apply(_label_kategori, axis=1)
+
+    if df_real is not None and len(df_real) > 0:
+        real_grp = (
+            df_real.groupby('Kode RUP', as_index=False)['Total Nilai (Rp)']
+            .sum()
+            .rename(columns={'Total Nilai (Rp)': 'NILAI REALISASI'})
+        )
+        df_out = df_out.merge(real_grp, on='Kode RUP', how='left')
+        df_out['NILAI REALISASI'] = df_out['NILAI REALISASI'].fillna(0.0)
+    else:
+        df_out['NILAI REALISASI'] = 0.0
+
+    df_out['STATUS'] = df_out['NILAI REALISASI'].apply(
+        lambda x: 'Sudah Realisasi' if x > 0 else 'Belum Realisasi'
+    )
+
+    kolom_pilih = [
+        'Kode RUP', 'Nama Paket', 'Cara Standar', 'Metode Standar',
+        'Jenis Standar', 'KATEGORI TRANSAKSI', 'Total Nilai (Rp)',
+        'NILAI REALISASI', 'STATUS'
+    ]
+    return df_out[kolom_pilih].rename(columns={
+        'Kode RUP': 'KODE RUP',
+        'Nama Paket': 'NAMA PAKET',
+        'Cara Standar': 'CARA PENGADAAN',
+        'Metode Standar': 'METODE PENGADAAN',
+        'Jenis Standar': 'JENIS PENGADAAN',
+        'Total Nilai (Rp)': 'PAGU RUP (Rp)',
+        'NILAI REALISASI': 'REALISASI (Rp)',
+    })
+
+
 def _tulis_blok_s1(ws, row_start, judul_blok, df_tabel, nama_kolom_label, formats):
     ws.write(row_start, 0, judul_blok, formats['judul_blok'])
     row_hdr = row_start + 1
@@ -375,7 +427,7 @@ def _tulis_blok_s2(ws, row_start, judul_blok, df_tabel, nama_kolom_label, format
 
 def _buat_excel_lengkap(
     df_cara, df_metode, df_jenis,
-    df_real_sumber, df_real_metode,
+    df_real_sumber, df_real_metode, df_detail_paket,
     opd_terpilih, tahun_rup, total_belanja, tanggal_pantau
 ):
     out = io.BytesIO()
@@ -444,14 +496,36 @@ def _buat_excel_lengkap(
         ws2.set_column(5, 5, 12)
         ws2.set_column(6, 6, 13)
 
+        # --- SHEET 3: DETAIL PAKET ---
+        df_detail_paket.to_excel(writer, sheet_name='Detail_Paket', index=False)
+        ws3 = writer.sheets['Detail_Paket']
+        ws3.set_column(0, 0, 15)
+        ws3.set_column(1, 1, 45)
+        ws3.set_column(2, 5, 22)
+        ws3.set_column(6, 7, 18)
+        ws3.set_column(8, 8, 18)
+
+    return out.getvalue()
+
+
+def _buat_excel_paket_terfilter(df_paket, label_filter):
+    out = io.BytesIO()
+    with pd.ExcelWriter(out, engine='xlsxwriter') as writer:
+        df_paket.to_excel(writer, sheet_name='Paket_Terfilter', index=False)
+        ws = writer.sheets['Paket_Terfilter']
+        ws.set_column(0, 0, 15)
+        ws.set_column(1, 1, 45)
+        ws.set_column(2, 5, 22)
+        ws.set_column(6, 7, 18)
+        ws.set_column(8, 8, 18)
     return out.getvalue()
 
 
 def tampilkan_menu_metode():
-    st.title("📊 Kertas Kerja PIC (RUP & Realisasi)")
+    st.title("📊 Kertas Kerja PIC (RUP, Realisasi & Detail Paket)")
     st.write(
         "Unggah berkas **Data Perencanaan (RUP)** dan **Data Realisasi** untuk menghasilkan "
-        "**Kertas Kerja Person In Charge (PIC)** lengkap dalam 2 sheet Excel. "
+        "**Kertas Kerja Person In Charge (PIC)** lengkap dalam 3 sheet Excel. "
         "Paket Pengadaan Langsung / Penunjukan Langsung **< Rp 50.000.000** otomatis masuk ke **Pencatatan Non Tender / Manual**."
     )
 
@@ -523,7 +597,14 @@ def tampilkan_menu_metode():
     df_real_sumber = _hitung_realisasi_sumber(df_rup_v, df_real_v)
     df_real_metode = _hitung_realisasi_metode(df_rup_v, df_real_v)
 
-    tab1, tab2 = st.tabs(["📄 Sheet 1: RUP PIC", "📈 Sheet 2: Realisasi PIC"])
+    # Hitung Sheet 3 (Detail Paket)
+    df_detail_paket = _buat_detail_paket(df_rup_v, df_real_v)
+
+    tab1, tab2, tab3 = st.tabs([
+        "📄 Sheet 1: RUP PIC",
+        "📈 Sheet 2: Realisasi PIC",
+        "📦 Sheet 3: Detail Paket"
+    ])
 
     with tab1:
         st.markdown("### KERTAS KERJA PERSON IN CHARGE (PIC)")
@@ -565,13 +646,59 @@ def tampilkan_menu_metode():
             use_container_width=True, hide_index=True, height=460
         )
 
+    with tab3:
+        st.markdown("### 📦 Daftar Paket per Metode / Kategori")
+        st.caption("Pilih metode atau kategori (misalnya **PENGADAAN LANGSUNG**) untuk melihat rincian paketnya.")
+
+        f1, f2, f3 = st.columns(3)
+        with f1:
+            opsi_metode = ["Semua Metode"] + sorted([m for m in df_detail_paket['METODE PENGADAAN'].unique() if str(m).strip() != ''])
+            pilih_metode = st.selectbox("Filter Metode:", opsi_metode, key="filter_detail_metode")
+        with f2:
+            opsi_kat = ["Semua Kategori"] + sorted([k for k in df_detail_paket['KATEGORI TRANSAKSI'].unique() if str(k).strip() != ''])
+            pilih_kat = st.selectbox("Filter Kategori:", opsi_kat, key="filter_detail_kat")
+        with f3:
+            pilih_status = st.selectbox("Filter Status:", ["Semua Status", "Sudah Realisasi", "Belum Realisasi"], key="filter_detail_status")
+
+        df_pkt_view = df_detail_paket.copy()
+        if pilih_metode != "Semua Metode":
+            df_pkt_view = df_pkt_view[df_pkt_view['METODE PENGADAAN'] == pilih_metode]
+        if pilih_kat != "Semua Kategori":
+            df_pkt_view = df_pkt_view[df_pkt_view['KATEGORI TRANSAKSI'] == pilih_kat]
+        if pilih_status != "Semua Status":
+            df_pkt_view = df_pkt_view[df_pkt_view['STATUS'] == pilih_status]
+
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Jumlah Paket", f"{len(df_pkt_view):,}")
+        m2.metric("Total Pagu RUP", f"Rp {df_pkt_view['PAGU RUP (Rp)'].sum():,.0f}")
+        m3.metric("Total Realisasi", f"Rp {df_pkt_view['REALISASI (Rp)'].sum():,.0f}")
+
+        st.dataframe(
+            df_pkt_view.style.format({
+                'PAGU RUP (Rp)': '{:,.0f}',
+                'REALISASI (Rp)': '{:,.0f}',
+            }),
+            use_container_width=True,
+            hide_index=True,
+            height=450,
+        )
+
+        excel_pkt_bytes = _buat_excel_paket_terfilter(df_pkt_view, pilih_metode)
+        st.download_button(
+            label=f"📥 Unduh Daftar Paket Ini ({len(df_pkt_view)} Paket - Excel)",
+            data=excel_pkt_bytes,
+            file_name=f"Detail_Paket_{pilih_metode.replace(' ', '_')}_{opd_terpilih.replace(' ', '_')}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+
+    st.divider()
     excel_bytes = _buat_excel_lengkap(
         df_cara, df_metode, df_jenis,
-        df_real_sumber, df_real_metode,
+        df_real_sumber, df_real_metode, df_detail_paket,
         opd_terpilih, tahun_rup, total_belanja, tanggal_pantau
     )
     st.download_button(
-        label="📥 Unduh Kertas Kerja PIC Lengkap (Excel - 2 Sheet)",
+        label="📥 Unduh Kertas Kerja PIC Lengkap (Excel - 3 Sheet)",
         data=excel_bytes,
         file_name=f"Kertas_Kerja_PIC_{opd_terpilih.replace(' ', '_')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
