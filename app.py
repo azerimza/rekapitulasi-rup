@@ -3,6 +3,7 @@ from laporan import tampilkan_menu_laporan
 from perbandingan import tampilkan_menu_perbandingan
 from rekonsiliasi import tampilkan_menu_rekonsiliasi
 from teguran import tampilkan_menu_teguran
+from metode import tampilkan_menu_metode
 
 # ==============================================================================
 # KONFIGURASI HALAMAN UTAMA
@@ -37,7 +38,7 @@ st.markdown(
     }
     </style>
     <div class="credit-pojok">
-        Dikembangkan oleh <b>azer_imza</b>
+        ✨ Dikembangkan oleh <b>Reza Saputra Azmi</b>
     </div>
     """,
     unsafe_allow_html=True
@@ -51,6 +52,7 @@ MENU_MAPPING = {
     "⚖️ Perbandingan OPD": tampilkan_menu_perbandingan,
     "🔄 Rekonsiliasi RUP & Realisasi": tampilkan_menu_rekonsiliasi,
     "🚨 Pemeriksaan PBJ OPD": tampilkan_menu_teguran,
+    "📊 Kertas Kerja PIC (RUP & Realisasi)": tampilkan_menu_metode,
 }
 
 # ==============================================================================
