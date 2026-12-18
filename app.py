@@ -37,7 +37,7 @@ st.markdown(
     }
     </style>
     <div class="credit-pojok">
-        ✨ Dikembangkan oleh <b>Reza Saputra Azmi</b>
+        Dikembangkan oleh <b>azer_imza</b>
     </div>
     """,
     unsafe_allow_html=True
