@@ -1,7 +1,13 @@
+from datetime import datetime
 import io
 import pandas as pd
 import streamlit as st
 
+
+DAFTAR_CARA = [
+    "PENYEDIA",
+    "SWAKELOLA",
+]
 
 DAFTAR_METODE = [
     "TENDER",
@@ -17,8 +23,26 @@ DAFTAR_METODE = [
     "DARURAT",
 ]
 
+DAFTAR_JENIS = [
+    "BARANG",
+    "JASA KONSULTANSI",
+    "PEKERJAAN KONSTRUKSI",
+    "TERINTEGRASI",
+    "JASA LAINNYA",
+]
 
-def _rapikan_kolom_rup(df):
+
+def _tanggal_hari_ini_id():
+    bulan_id = {
+        1: 'Januari', 2: 'Februari', 3: 'Maret', 4: 'April',
+        5: 'Mei', 6: 'Juni', 7: 'Juli', 8: 'Agustus',
+        9: 'September', 10: 'Oktober', 11: 'November', 12: 'Desember',
+    }
+    sekarang = datetime.now()
+    return f'{sekarang.day} {bulan_id[sekarang.month]} {sekarang.year}'
+
+
+def _rapikan_dataframe(df):
     rename_dict = {}
     sudah_dipakai = set()
     for col in df.columns:
@@ -34,6 +58,10 @@ def _rapikan_kolom_rup(df):
             target = 'Metode Pengadaan'
         elif col_clean in ['cara pengadaan', 'cara', 'kategori']:
             target = 'Cara Pengadaan'
+        elif col_clean in ['jenis pengadaan', 'jenis']:
+            target = 'Jenis Pengadaan'
+        elif col_clean in ['sumber transaksi', 'sumber', 'platform']:
+            target = 'Sumber Transaksi'
 
         if target and target not in sudah_dipakai:
             rename_dict[col] = target
@@ -55,7 +83,12 @@ def _rapikan_kolom_rup(df):
     else:
         df['Total Nilai (Rp)'] = 0.0
 
-    for col in ['Kode RUP', 'Nama Satuan Kerja', 'Metode Pengadaan', 'Cara Pengadaan']:
+    if 'Kode RUP' in df.columns:
+        df['Kode RUP'] = df['Kode RUP'].astype(str).str.strip().str.replace(r'\.0$', '', regex=True)
+    else:
+        df['Kode RUP'] = ''
+
+    for col in ['Nama Satuan Kerja', 'Metode Pengadaan', 'Cara Pengadaan', 'Jenis Pengadaan', 'Sumber Transaksi']:
         if col in df.columns:
             df[col] = df[col].fillna('').astype(str).str.strip()
         else:
@@ -64,8 +97,16 @@ def _rapikan_kolom_rup(df):
     return df
 
 
+def _normalisasi_cara(teks):
+    t = str(teks).upper().strip()
+    if 'PENYEDIA' in t:
+        return 'PENYEDIA'
+    if 'SWAKELOLA' in t:
+        return 'SWAKELOLA'
+    return 'LAINNYA'
+
+
 def _normalisasi_metode(teks):
-    """Cocokkan teks metode pengadaan dari file RUP ke 11 kategori standar."""
     t = str(teks).upper().strip()
     if 'TENDER CEPAT' in t:
         return 'TENDER CEPAT'
@@ -92,151 +133,418 @@ def _normalisasi_metode(teks):
     return 'LAINNYA'
 
 
-def _buat_excel_metode(df_rekap, opd_terpilih):
+def _normalisasi_jenis(teks):
+    t = str(teks).upper().strip()
+    if 'BARANG' in t:
+        return 'BARANG'
+    if 'KONSULTANSI' in t:
+        return 'JASA KONSULTANSI'
+    if 'KONSTRUKSI' in t:
+        return 'PEKERJAAN KONSTRUKSI'
+    if 'TERINTEGRASI' in t:
+        return 'TERINTEGRASI'
+    if 'LAINNYA' in t:
+        return 'JASA LAINNYA'
+    return 'LAINNYA'
+
+
+def _hitung_tabel_s1(df_src, kolom_std, daftar_kategori, nama_kolom_label):
+    total_pagu = float(df_src['Total Nilai (Rp)'].sum())
+    baris = []
+    for idx, kat in enumerate(daftar_kategori, start=1):
+        sub = df_src[df_src[kolom_std] == kat]
+        pagu = float(sub['Total Nilai (Rp)'].sum())
+        persen = (pagu / total_pagu) if total_pagu > 0 else 0.0
+        jml_paket = (
+            int(sub['Kode RUP'].nunique())
+            if sub['Kode RUP'].str.strip().ne('').any()
+            else int(len(sub))
+        )
+        baris.append({
+            'NO': idx,
+            nama_kolom_label: kat,
+            'NILAI PAGU': pagu,
+            'PROSENTASE': persen,
+            'JUMLAH PAKET': jml_paket,
+        })
+    return pd.DataFrame(baris)
+
+
+def _agregat_pasangan(df_ren_sub, df_real_sub):
+    ren_pagu = float(df_ren_sub['Total Nilai (Rp)'].sum()) if len(df_ren_sub) > 0 else 0.0
+    ren_pkt = int(df_ren_sub['Kode RUP'].nunique()) if len(df_ren_sub) > 0 else 0
+
+    if df_real_sub is None or len(df_real_sub) == 0:
+        real_pagu, real_pkt = 0.0, 0
+    else:
+        real_pagu = float(df_real_sub['Total Nilai (Rp)'].sum())
+        real_pkt = int(df_real_sub['Kode RUP'].nunique())
+
+    persen = (real_pagu / ren_pagu) if ren_pagu > 0 else 0.0
+    return ren_pagu, ren_pkt, real_pagu, real_pkt, persen
+
+
+def _hitung_realisasi_sumber(df_ren, df_real):
+    def _filter_real(ren_sub, keyword_sumber=None):
+        if df_real is None or len(df_real) == 0:
+            return pd.DataFrame()
+        m = df_real[df_real['Kode RUP'].isin(ren_sub['Kode RUP'])]
+        if keyword_sumber:
+            m = m[m['Sumber Transaksi'].str.contains(keyword_sumber, na=False, case=False)]
+        return m
+
+    ren_ep = df_ren[df_ren['Metode Standar'] == 'E-PURCHASING']
+    ren_pl = df_ren[df_ren['Metode Standar'] == 'PENGADAAN LANGSUNG']
+    ren_pnl = df_ren[df_ren['Metode Standar'] == 'PENUNJUKAN LANGSUNG']
+    ren_dik = df_ren[df_ren['Metode Standar'] == 'DIKECUALIKAN']
+    ren_swak = df_ren[df_ren['Cara Standar'] == 'SWAKELOLA']
+    ren_tender = df_ren[df_ren['Metode Standar'] == 'TENDER']
+    ren_seleksi = df_ren[df_ren['Metode Standar'] == 'SELEKSI']
+    ren_tc = df_ren[df_ren['Metode Standar'] == 'TENDER CEPAT']
+
+    # Agregat Realisasi per sumber transaksi
+    r_katalog = _filter_real(ren_ep, 'katalog|e-katalog|ekatalog')
+    r_toko = _filter_real(ren_ep, 'toko daring|belapengadaan')
+    if len(r_katalog) == 0 and len(r_toko) == 0 and df_real is not None and len(df_real) > 0:
+        r_katalog = _filter_real(ren_ep)
+
+    r_pl_nt = _filter_real(ren_pl, 'non tender|spse|transaksional')
+    r_pl_cat = _filter_real(ren_pl, 'pencatatan|manual')
+    if len(r_pl_nt) == 0 and len(r_pl_cat) == 0 and df_real is not None and len(df_real) > 0:
+        r_pl_nt = _filter_real(ren_pl)
+
+    r_pnl_nt = _filter_real(ren_pnl, 'non tender|spse|transaksional')
+    r_pnl_cat = _filter_real(ren_pnl, 'pencatatan|manual')
+    if len(r_pnl_nt) == 0 and len(r_pnl_cat) == 0 and df_real is not None and len(df_real) > 0:
+        r_pnl_nt = _filter_real(ren_pnl)
+
+    r_dik = _filter_real(ren_dik)
+    r_swak = _filter_real(ren_swak)
+    r_tender = _filter_real(ren_tender)
+    r_seleksi = _filter_real(ren_seleksi)
+    r_tc = _filter_real(ren_tc)
+
+    rows = [
+        ('1', 'E-PURCHASING', *_agregat_pasangan(ren_ep, _filter_real(ren_ep))),
+        ('', '  - KATALOG ELEKTRONIK', *_agregat_pasangan(ren_ep, r_katalog)),
+        ('', '  - TOKO DARING', *_agregat_pasangan(pd.DataFrame(columns=df_ren.columns), r_toko)),
+        ('2', 'NON TENDER', *_agregat_pasangan(pd.concat([ren_pl, ren_pnl]), pd.concat([r_pl_nt, r_pnl_nt]) if len(r_pl_nt) or len(r_pnl_nt) else pd.DataFrame())),
+        ('', '  - PENGADAAN LANGSUNG', *_agregat_pasangan(ren_pl, r_pl_nt)),
+        ('', '  - PENUNJUKAN LANGSUNG', *_agregat_pasangan(ren_pnl, r_pnl_nt)),
+        ('3', 'PENCATATAN NON TENDER', *_agregat_pasangan(ren_dik, pd.concat([r_pl_cat, r_pnl_cat, r_dik]) if len(r_pl_cat) or len(r_pnl_cat) or len(r_dik) else pd.DataFrame())),
+        ('', '  - PENGADAAN LANGSUNG', *_agregat_pasangan(pd.DataFrame(columns=df_ren.columns), r_pl_cat)),
+        ('', '  - PENUNJUKAN LANGSUNG', *_agregat_pasangan(pd.DataFrame(columns=df_ren.columns), r_pnl_cat)),
+        ('', '  - DIKECUALIKAN', *_agregat_pasangan(ren_dik, r_dik)),
+        ('4', 'PENCATATAN SWAKELOLA', *_agregat_pasangan(ren_swak, r_swak)),
+        ('5', 'TENDER', *_agregat_pasangan(ren_tender, r_tender)),
+        ('6', 'SELEKSI', *_agregat_pasangan(ren_seleksi, r_seleksi)),
+        ('7', 'TENDER CEPAT', *_agregat_pasangan(ren_tc, r_tc)),
+    ]
+
+    return pd.DataFrame(rows, columns=[
+        'NO', 'SUMBER TRANSAKSI', 'PAGU PERENCANAAN', 'JUMLAH PAKET RUP',
+        'REALISASI', 'JUMLAH PAKET REALISASI', 'PROSENTASE'
+    ])
+
+
+def _hitung_realisasi_metode(df_ren, df_real):
+    def _filter_real(ren_sub, keyword_sumber=None):
+        if df_real is None or len(df_real) == 0:
+            return pd.DataFrame()
+        m = df_real[df_real['Kode RUP'].isin(ren_sub['Kode RUP'])]
+        if keyword_sumber:
+            m = m[m['Sumber Transaksi'].str.contains(keyword_sumber, na=False, case=False)]
+        return m
+
+    ren_pl = df_ren[df_ren['Metode Standar'] == 'PENGADAAN LANGSUNG']
+    ren_pnl = df_ren[df_ren['Metode Standar'] == 'PENUNJUKAN LANGSUNG']
+
+    r_pl_trx = _filter_real(ren_pl, 'non tender|spse|transaksional')
+    r_pl_man = _filter_real(ren_pl, 'pencatatan|manual')
+    if len(r_pl_trx) == 0 and len(r_pl_man) == 0 and df_real is not None and len(df_real) > 0:
+        r_pl_trx = _filter_real(ren_pl)
+
+    r_pnl_trx = _filter_real(ren_pnl, 'non tender|spse|transaksional')
+    r_pnl_man = _filter_real(ren_pnl, 'pencatatan|manual')
+    if len(r_pnl_trx) == 0 and len(r_pnl_man) == 0 and df_real is not None and len(df_real) > 0:
+        r_pnl_trx = _filter_real(ren_pnl)
+
+    daftar = [
+        ('1', 'TENDER', df_ren[df_ren['Metode Standar'] == 'TENDER'], None),
+        ('2', 'E-PURCHASING', df_ren[df_ren['Metode Standar'] == 'E-PURCHASING'], None),
+        ('3', 'PENGADAAN LANGSUNG TRANSAKSIONAL', ren_pl, r_pl_trx),
+        ('', 'PENGADAAN LANGSUNG MANUAL', pd.DataFrame(columns=df_ren.columns), r_pl_man),
+        ('4', 'PENUNJUKAN LANGSUNG TRANSAKSIONAL', ren_pnl, r_pnl_trx),
+        ('', 'PENUNJUKAN LANGSUNG MANUAL', pd.DataFrame(columns=df_ren.columns), r_pnl_man),
+        ('5', 'DIKECUALIKAN', df_ren[df_ren['Metode Standar'] == 'DIKECUALIKAN'], None),
+        ('6', 'SELEKSI', df_ren[df_ren['Metode Standar'] == 'SELEKSI'], None),
+        ('7', 'TENDER CEPAT', df_ren[df_ren['Metode Standar'] == 'TENDER CEPAT'], None),
+        ('8', 'SAYEMBARA', df_ren[df_ren['Metode Standar'] == 'SAYEMBARA'], None),
+        ('9', 'KONTES', df_ren[df_ren['Metode Standar'] == 'KONTES'], None),
+        ('10', 'DARURAT', df_ren[df_ren['Metode Standar'] == 'DARURAT'], None),
+        ('11', 'SWAKELOLA', df_ren[df_ren['Cara Standar'] == 'SWAKELOLA'], None),
+    ]
+
+    rows = []
+    for no, lbl, ren_sub, real_override in daftar:
+        r_sub = real_override if real_override is not None else _filter_real(ren_sub)
+        rows.append((no, lbl, *_agregat_pasangan(ren_sub, r_sub)))
+
+    return pd.DataFrame(rows, columns=[
+        'NO', 'METODE PENGADAAN', 'PAGU PERENCANAAN', 'JUMLAH PAKET RUP',
+        'REALISASI', 'JUMLAH PAKET REALISASI', 'PROSENTASE'
+    ])
+
+
+def _tulis_blok_s1(ws, row_start, judul_blok, df_tabel, nama_kolom_label, formats):
+    ws.write(row_start, 0, judul_blok, formats['judul_blok'])
+    row_hdr = row_start + 1
+
+    headers = ['NO', nama_kolom_label, 'NILAI PAGU', 'PROSENTASE', 'JUMLAH PAKET']
+    for col_idx, h in enumerate(headers):
+        ws.write(row_hdr, col_idx, h, formats['header'])
+    ws.set_row(row_hdr, 28)
+
+    row_idx = row_hdr + 1
+    for _, r in df_tabel.iterrows():
+        ws.write(row_idx, 0, int(r['NO']), formats['no'])
+        ws.write(row_idx, 1, r[nama_kolom_label], formats['text'])
+        ws.write(row_idx, 2, float(r['NILAI PAGU']), formats['num'])
+        ws.write(row_idx, 3, float(r['PROSENTASE']), formats['pct'])
+        ws.write(row_idx, 4, int(r['JUMLAH PAKET']), formats['num'])
+        if len(str(r[nama_kolom_label])) > 26:
+            ws.set_row(row_idx, 30)
+        row_idx += 1
+
+    ws.merge_range(row_idx, 0, row_idx, 1, 'TOTAL', formats['total_lbl'])
+    ws.write(row_idx, 2, float(df_tabel['NILAI PAGU'].sum()), formats['total_num'])
+    ws.write(row_idx, 3, float(df_tabel['PROSENTASE'].sum()), formats['total_pct'])
+    ws.write(row_idx, 4, int(df_tabel['JUMLAH PAKET'].sum()), formats['total_num'])
+    return row_idx + 2
+
+
+def _tulis_blok_s2(ws, row_start, judul_blok, df_tabel, nama_kolom_label, formats, sum_hanya_bernomor=False):
+    ws.write(row_start, 0, judul_blok, formats['judul_blok'])
+    row_hdr = row_start + 1
+
+    headers = ['NO', nama_kolom_label, 'PAGU PERENCANAAN', 'JUMLAH PAKET', 'REALISASI', 'JUMLAH PAKET', 'PROSENTASE']
+    for col_idx, h in enumerate(headers):
+        ws.write(row_hdr, col_idx, h, formats['header'])
+    ws.set_row(row_hdr, 30)
+
+    row_idx = row_hdr + 1
+    tot_pagu, tot_pkt_ren, tot_real, tot_pkt_real = 0.0, 0, 0.0, 0
+    for _, r in df_tabel.iterrows():
+        is_utama = str(r['NO']).strip() != ''
+        fmt_txt = formats['text_bold'] if is_utama and sum_hanya_bernomor else formats['text']
+        ws.write(row_idx, 0, r['NO'], formats['no'])
+        ws.write(row_idx, 1, r[nama_kolom_label], fmt_txt)
+        ws.write(row_idx, 2, float(r['PAGU PERENCANAAN']), formats['num'])
+        ws.write(row_idx, 3, int(r['JUMLAH PAKET RUP']), formats['num'])
+        ws.write(row_idx, 4, float(r['REALISASI']), formats['num'])
+        ws.write(row_idx, 5, int(r['JUMLAH PAKET REALISASI']), formats['num'])
+        ws.write(row_idx, 6, float(r['PROSENTASE']), formats['pct'])
+        if not sum_hanya_bernomor or is_utama:
+            tot_pagu += float(r['PAGU PERENCANAAN'])
+            tot_pkt_ren += int(r['JUMLAH PAKET RUP'])
+            tot_real += float(r['REALISASI'])
+            tot_pkt_real += int(r['JUMLAH PAKET REALISASI'])
+        row_idx += 1
+
+    tot_pct = (tot_real / tot_pagu) if tot_pagu > 0 else 0.0
+    ws.merge_range(row_idx, 0, row_idx, 1, 'TOTAL', formats['total_lbl'])
+    ws.write(row_idx, 2, tot_pagu, formats['total_num'])
+    ws.write(row_idx, 3, tot_pkt_ren, formats['total_num'])
+    ws.write(row_idx, 4, tot_real, formats['total_num'])
+    ws.write(row_idx, 5, tot_pkt_real, formats['total_num'])
+    ws.write(row_idx, 6, tot_pct, formats['total_pct'])
+    return row_idx + 2
+
+
+def _buat_excel_lengkap(
+    df_cara, df_metode, df_jenis,
+    df_real_sumber, df_real_metode,
+    opd_terpilih, tahun_rup, total_belanja, tanggal_pantau
+):
     out = io.BytesIO()
     with pd.ExcelWriter(out, engine='xlsxwriter') as writer:
         wb = writer.book
-        ws = wb.add_worksheet('Rekap_Metode')
+        font_base = {'font_name': 'Calibri', 'font_size': 10}
+        formats = {
+            'judul_utama': wb.add_format({**font_base, 'bold': True, 'font_size': 14, 'align': 'center'}),
+            'subjudul': wb.add_format({**font_base, 'bold': True, 'font_size': 11, 'align': 'left'}),
+            'meta_lbl': wb.add_format({**font_base, 'bold': True, 'align': 'left'}),
+            'meta_val': wb.add_format({**font_base, 'bold': True, 'align': 'left'}),
+            'meta_num': wb.add_format({**font_base, 'bold': True, 'num_format': '#,##0', 'align': 'left'}),
+            'judul_blok': wb.add_format({**font_base, 'bold': True, 'font_size': 11, 'align': 'left'}),
+            'header': wb.add_format({
+                **font_base, 'bold': True, 'align': 'center', 'valign': 'vcenter',
+                'text_wrap': True, 'border': 1, 'bg_color': '#F2F2F2'
+            }),
+            'no': wb.add_format({**font_base, 'align': 'center', 'valign': 'vcenter', 'border': 1}),
+            'text': wb.add_format({**font_base, 'align': 'left', 'valign': 'vcenter', 'text_wrap': True, 'border': 1}),
+            'text_bold': wb.add_format({**font_base, 'bold': True, 'align': 'left', 'valign': 'vcenter', 'text_wrap': True, 'border': 1}),
+            'num': wb.add_format({**font_base, 'num_format': '#,##0', 'align': 'right', 'valign': 'vcenter', 'border': 1}),
+            'pct': wb.add_format({**font_base, 'num_format': '0.00%', 'align': 'right', 'valign': 'vcenter', 'border': 1}),
+            'total_lbl': wb.add_format({**font_base, 'bold': True, 'align': 'center', 'valign': 'vcenter', 'border': 1, 'bg_color': '#E8EEF5'}),
+            'total_num': wb.add_format({**font_base, 'bold': True, 'num_format': '#,##0', 'align': 'right', 'valign': 'vcenter', 'border': 1, 'bg_color': '#E8EEF5'}),
+            'total_pct': wb.add_format({**font_base, 'bold': True, 'num_format': '0.00%', 'align': 'right', 'valign': 'vcenter', 'border': 1, 'bg_color': '#E8EEF5'}),
+        }
 
-        font_base = {'font_name': 'Calibri', 'font_size': 11}
-        fmt_judul = wb.add_format({**font_base, 'bold': True, 'font_size': 12, 'align': 'center'})
-        fmt_header = wb.add_format({
-            **font_base, 'bold': True, 'align': 'center', 'valign': 'vcenter',
-            'text_wrap': True, 'border': 1, 'bg_color': '#F2F2F2'
-        })
-        fmt_no = wb.add_format({**font_base, 'align': 'center', 'valign': 'vcenter', 'border': 1})
-        fmt_text = wb.add_format({**font_base, 'align': 'left', 'valign': 'vcenter', 'text_wrap': True, 'border': 1})
-        fmt_num = wb.add_format({**font_base, 'num_format': '#,##0', 'align': 'right', 'valign': 'vcenter', 'border': 1})
-        fmt_pct = wb.add_format({**font_base, 'num_format': '0.00%', 'align': 'right', 'valign': 'vcenter', 'border': 1})
+        # --- SHEET 1: RUP ---
+        ws1 = wb.add_worksheet('RUP_PIC')
+        ws1.merge_range('A1:E1', 'KERTAS KERJA PERSON IN CHARGE (PIC)', formats['judul_utama'])
+        ws1.set_row(0, 22)
+        ws1.merge_range('A2:E2', f'RENCANA UMUM PENGADAAN (RUP) TAHUN {tahun_rup}', formats['subjudul'])
+        ws1.merge_range('A4:B4', 'NAMA PERANGKAT DAERAH', formats['meta_lbl'])
+        ws1.merge_range('C4:E4', opd_terpilih.upper(), formats['meta_val'])
+        ws1.merge_range('A5:B5', 'NILAI BELANJA PENGADAAN', formats['meta_lbl'])
+        ws1.merge_range('C5:E5', float(total_belanja), formats['meta_num'])
 
-        fmt_total_lbl = wb.add_format({**font_base, 'bold': True, 'align': 'center', 'valign': 'vcenter', 'border': 1, 'bg_color': '#E8EEF5'})
-        fmt_total_num = wb.add_format({**font_base, 'bold': True, 'num_format': '#,##0', 'align': 'right', 'valign': 'vcenter', 'border': 1, 'bg_color': '#E8EEF5'})
-        fmt_total_pct = wb.add_format({**font_base, 'bold': True, 'num_format': '0.00%', 'align': 'right', 'valign': 'vcenter', 'border': 1, 'bg_color': '#E8EEF5'})
+        r1 = 6
+        r1 = _tulis_blok_s1(ws1, r1, 'RUP BERDASAR CARA PENGADAAN', df_cara, 'CARA PENGADAAN', formats)
+        r1 = _tulis_blok_s1(ws1, r1, 'RUP BERDASARKAN METODE PEMILIHAN', df_metode, 'METODE PENGADAAN', formats)
+        _tulis_blok_s1(ws1, r1, 'RUP BERDASARKAN JENIS PENGADAAN', df_jenis, 'JENIS PENGADAAN', formats)
+        ws1.set_column(0, 0, 6)
+        ws1.set_column(1, 1, 36)
+        ws1.set_column(2, 2, 20)
+        ws1.set_column(3, 3, 14)
+        ws1.set_column(4, 4, 15)
 
-        ws.merge_range('A1:E1', f'REKAPITULASI METODE PENGADAAN — {opd_terpilih.upper()}', fmt_judul)
+        # --- SHEET 2: REALISASI ---
+        ws2 = wb.add_worksheet('Realisasi_PIC')
+        ws2.merge_range('A1:G1', 'KERTAS KERJA PERSON IN CHARGE (PIC)', formats['judul_utama'])
+        ws2.set_row(0, 22)
+        ws2.merge_range('A2:G2', 'REALISASI PENGADAAN BARANG DAN JASA', formats['subjudul'])
+        ws2.merge_range('A3:B3', 'TANGGAL PEMANTAUAN', formats['meta_lbl'])
+        ws2.merge_range('C3:G3', tanggal_pantau, formats['meta_val'])
+        ws2.merge_range('A4:B4', 'NAMA PERANGKAT DAERAH :', formats['meta_lbl'])
+        ws2.merge_range('C4:G4', opd_terpilih.upper(), formats['meta_val'])
 
-        headers = ['NO', 'METODE PENGADAAN', 'NILAI PAGU', 'PROSENTASE', 'JUMLAH PAKET']
-        for col_idx, h in enumerate(headers):
-            ws.write(2, col_idx, h, fmt_header)
-        ws.set_row(2, 28)
-
-        row_idx = 3
-        for _, r in df_rekap.iterrows():
-            ws.write(row_idx, 0, int(r['NO']), fmt_no)
-            ws.write(row_idx, 1, r['METODE PENGADAAN'], fmt_text)
-            ws.write(row_idx, 2, float(r['NILAI PAGU']), fmt_num)
-            ws.write(row_idx, 3, float(r['PROSENTASE']), fmt_pct)
-            ws.write(row_idx, 4, int(r['JUMLAH PAKET']), fmt_num)
-            if len(str(r['METODE PENGADAAN'])) > 25:
-                ws.set_row(row_idx, 30)
-            row_idx += 1
-
-        # Baris TOTAL
-        ws.merge_range(row_idx, 0, row_idx, 1, 'TOTAL', fmt_total_lbl)
-        ws.write(row_idx, 2, float(df_rekap['NILAI PAGU'].sum()), fmt_total_num)
-        ws.write(row_idx, 3, float(df_rekap['PROSENTASE'].sum()), fmt_total_pct)
-        ws.write(row_idx, 4, int(df_rekap['JUMLAH PAKET'].sum()), fmt_total_num)
-
-        ws.set_column(0, 0, 6)
-        ws.set_column(1, 1, 36)
-        ws.set_column(2, 2, 20)
-        ws.set_column(3, 3, 14)
-        ws.set_column(4, 4, 15)
+        r2 = 5
+        r2 = _tulis_blok_s2(ws2, r2, 'REALISASI BERDASAR SUMBER TRANSAKSI', df_real_sumber, 'SUMBER TRANSAKSI', formats, sum_hanya_bernomor=True)
+        _tulis_blok_s2(ws2, r2, 'REALISASI BERDASARKAN METODE PEMILIHAN', df_real_metode, 'METODE PENGADAAN', formats, sum_hanya_bernomor=False)
+        ws2.set_column(0, 0, 6)
+        ws2.set_column(1, 1, 36)
+        ws2.set_column(2, 2, 18)
+        ws2.set_column(3, 3, 12)
+        ws2.set_column(4, 4, 18)
+        ws2.set_column(5, 5, 12)
+        ws2.set_column(6, 6, 13)
 
     return out.getvalue()
 
 
 def tampilkan_menu_metode():
-    st.title("📊 Rekap Metode Pengadaan")
+    st.title("📊 Kertas Kerja PIC (RUP & Realisasi)")
     st.write(
-        "Unggah berkas **Data Perencanaan (RUP)** untuk menghitung rekapitulasi "
-        "**11 Metode Pengadaan** lengkap dengan **Nilai Pagu**, **Prosentase**, dan **Jumlah Paket**."
+        "Unggah berkas **Data Perencanaan (RUP)** dan **Data Realisasi** untuk menghasilkan "
+        "**Kertas Kerja Person In Charge (PIC)** lengkap dalam 2 sheet Excel."
     )
 
     with st.sidebar:
-        st.header("📂 Unggah Berkas RUP")
-        file_rup = st.file_uploader(
-            "Data Perencanaan (RUP)",
-            type=['csv', 'xlsx', 'xls'],
-            key="uploader_metode_rup"
-        )
+        st.header("📂 Unggah Berkas Kertas Kerja")
+        file_rup = st.file_uploader("1. Data Perencanaan (RUP)", type=['csv', 'xlsx', 'xls'], key="uploader_metode_rup")
+        file_real = st.file_uploader("2. Data Realisasi (Opsional)", type=['csv', 'xlsx', 'xls'], key="uploader_metode_real")
+        tahun_rup = st.text_input("Tahun RUP", value="2026", key="input_tahun_rup")
+        tanggal_pantau = st.text_input("Tanggal Pemantauan", value=_tanggal_hari_ini_id(), key="input_tgl_pantau")
         st.divider()
 
     if not file_rup:
-        st.info("💡 Silakan unggah berkas **Data RUP** (.csv / .xlsx / .xls) di bilah samping kiri.")
+        st.info("💡 Silakan unggah minimal berkas **Data RUP** (.csv / .xlsx / .xls) di bilah samping kiri.")
         return
 
     try:
-        if file_rup.name.lower().endswith('.csv'):
-            df_raw = pd.read_csv(file_rup)
-        else:
-            df_raw = pd.read_excel(file_rup)
+        def baca(f):
+            return pd.read_csv(f) if f.name.lower().endswith('.csv') else pd.read_excel(f)
 
-        df = _rapikan_kolom_rup(df_raw)
+        df_rup = _rapikan_dataframe(baca(file_rup))
+        df_real = _rapikan_dataframe(baca(file_real)) if file_real else None
     except Exception as e:
         st.error(f"Gagal membaca berkas: {e}")
         return
 
-    # Filter OPD di Sidebar
     list_opd = ["Semua Satuan Kerja"] + sorted(
-        [s for s in df['Nama Satuan Kerja'].dropna().unique() if str(s).strip() != '']
+        [s for s in df_rup['Nama Satuan Kerja'].dropna().unique() if str(s).strip() != '']
     )
     opd_terpilih = st.sidebar.selectbox("Filter Unit Kerja / OPD:", list_opd, key="filter_metode_opd")
 
     if opd_terpilih != "Semua Satuan Kerja":
-        df_view = df[df['Nama Satuan Kerja'] == opd_terpilih].copy()
+        df_rup_v = df_rup[df_rup['Nama Satuan Kerja'] == opd_terpilih].copy()
+        df_real_v = df_real[df_real['Nama Satuan Kerja'] == opd_terpilih].copy() if df_real is not None else None
     else:
-        df_view = df.copy()
+        df_rup_v = df_rup.copy()
+        df_real_v = df_real.copy() if df_real is not None else None
 
-    # Opsi filter hanya Penyedia (opsional, karena metode pengadaan biasanya melekat pada Penyedia)
-    hanya_penyedia = st.checkbox("Hanya hitung paket Penyedia (abaikan Swakelola)", value=True)
-    if hanya_penyedia and df_view['Cara Pengadaan'].str.contains('penyedia', na=False, case=False).any():
-        df_hitung = df_view[df_view['Cara Pengadaan'].str.contains('penyedia', na=False, case=False)].copy()
-    else:
-        df_hitung = df_view.copy()
+    df_rup_v['Cara Standar'] = df_rup_v['Cara Pengadaan'].apply(_normalisasi_cara)
+    df_rup_v['Metode Standar'] = df_rup_v['Metode Pengadaan'].apply(_normalisasi_metode)
+    df_rup_v['Jenis Standar'] = df_rup_v['Jenis Pengadaan'].apply(_normalisasi_jenis)
 
-    df_hitung['Metode Standar'] = df_hitung['Metode Pengadaan'].apply(_normalisasi_metode)
-    total_pagu = float(df_hitung['Total Nilai (Rp)'].sum())
+    total_belanja = float(df_rup_v['Total Nilai (Rp)'].sum())
 
-    baris = []
-    for idx, metode in enumerate(DAFTAR_METODE, start=1):
-        sub = df_hitung[df_hitung['Metode Standar'] == metode]
-        pagu = float(sub['Total Nilai (Rp)'].sum())
-        persen = (pagu / total_pagu) if total_pagu > 0 else 0.0
-        jml_paket = int(sub['Kode RUP'].nunique()) if 'Kode RUP' in sub.columns and sub['Kode RUP'].str.strip().ne('').any() else int(len(sub))
-        baris.append({
-            'NO': idx,
-            'METODE PENGADAAN': metode,
-            'NILAI PAGU': pagu,
-            'PROSENTASE': persen,
-            'JUMLAH PAKET': jml_paket,
-        })
+    # Hitung Sheet 1
+    df_cara = _hitung_tabel_s1(df_rup_v, 'Cara Standar', DAFTAR_CARA, 'CARA PENGADAAN')
+    df_peny = df_rup_v[df_rup_v['Cara Standar'] == 'PENYEDIA'].copy()
+    if len(df_peny) == 0:
+        df_peny = df_rup_v.copy()
+    df_metode = _hitung_tabel_s1(df_peny, 'Metode Standar', DAFTAR_METODE, 'METODE PENGADAAN')
+    df_jenis = _hitung_tabel_s1(df_peny, 'Jenis Standar', DAFTAR_JENIS, 'JENIS PENGADAAN')
 
-    df_rekap = pd.DataFrame(baris)
+    # Hitung Sheet 2
+    df_real_sumber = _hitung_realisasi_sumber(df_rup_v, df_real_v)
+    df_real_metode = _hitung_realisasi_metode(df_rup_v, df_real_v)
 
-    # Ringkasan Metrik
-    c1, c2 = st.columns(2)
-    c1.metric("Total Nilai Pagu (11 Metode)", f"Rp {df_rekap['NILAI PAGU'].sum():,.0f}")
-    c2.metric("Total Jumlah Paket", f"{df_rekap['JUMLAH PAKET'].sum():,}")
+    tab1, tab2 = st.tabs(["📄 Sheet 1: RUP PIC", "📈 Sheet 2: Realisasi PIC"])
 
-    # Pratinjau Tabel
-    st.dataframe(
-        df_rekap.style.format({
-            'NILAI PAGU': '{:,.0f}',
-            'PROSENTASE': '{:.2%}',
-            'JUMLAH PAKET': '{:,.0f}',
-        }),
-        use_container_width=True,
-        hide_index=True,
-        height=440,
+    with tab1:
+        st.markdown("### KERTAS KERJA PERSON IN CHARGE (PIC)")
+        st.caption(f"RENCANA UMUM PENGADAAN (RUP) TAHUN {tahun_rup}")
+        c1, c2 = st.columns([2, 1])
+        c1.metric("Nama Perangkat Daerah", opd_terpilih.upper())
+        c2.metric("Nilai Belanja Pengadaan", f"Rp {total_belanja:,.0f}")
+
+        st.subheader("1️⃣ RUP Berdasar Cara Pengadaan")
+        st.dataframe(df_cara.style.format({'NILAI PAGU': '{:,.0f}', 'PROSENTASE': '{:.2%}', 'JUMLAH PAKET': '{:,.0f}'}), use_container_width=True, hide_index=True)
+
+        st.subheader("2️⃣ RUP Berdasarkan Metode Pemilihan")
+        st.dataframe(df_metode.style.format({'NILAI PAGU': '{:,.0f}', 'PROSENTASE': '{:.2%}', 'JUMLAH PAKET': '{:,.0f}'}), use_container_width=True, hide_index=True)
+
+        st.subheader("3️⃣ RUP Berdasarkan Jenis Pengadaan")
+        st.dataframe(df_jenis.style.format({'NILAI PAGU': '{:,.0f}', 'PROSENTASE': '{:.2%}', 'JUMLAH PAKET': '{:,.0f}'}), use_container_width=True, hide_index=True)
+
+    with tab2:
+        st.markdown("### KERTAS KERJA PERSON IN CHARGE (PIC)")
+        st.caption(f"REALISASI PENGADAAN BARANG DAN JASA — Pemantauan: {tanggal_pantau}")
+        if df_real is None:
+            st.warning("Unggah **2. Data Realisasi** di bilah samping kiri untuk mengisi angka Realisasi pada sheet ini.")
+
+        st.subheader("1️⃣ Realisasi Berdasar Sumber Transaksi")
+        st.dataframe(
+            df_real_sumber.style.format({
+                'PAGU PERENCANAAN': '{:,.0f}', 'JUMLAH PAKET RUP': '{:,.0f}',
+                'REALISASI': '{:,.0f}', 'JUMLAH PAKET REALISASI': '{:,.0f}', 'PROSENTASE': '{:.2%}'
+            }),
+            use_container_width=True, hide_index=True, height=490
+        )
+
+        st.subheader("2️⃣ Realisasi Berdasarkan Metode Pemilihan")
+        st.dataframe(
+            df_real_metode.style.format({
+                'PAGU PERENCANAAN': '{:,.0f}', 'JUMLAH PAKET RUP': '{:,.0f}',
+                'REALISASI': '{:,.0f}', 'JUMLAH PAKET REALISASI': '{:,.0f}', 'PROSENTASE': '{:.2%}'
+            }),
+            use_container_width=True, hide_index=True, height=460
+        )
+
+    excel_bytes = _buat_excel_lengkap(
+        df_cara, df_metode, df_jenis,
+        df_real_sumber, df_real_metode,
+        opd_terpilih, tahun_rup, total_belanja, tanggal_pantau
     )
-
-    # Unduh Excel
-    excel_bytes = _buat_excel_metode(df_rekap, opd_terpilih)
     st.download_button(
-        label="📥 Unduh Rekap Metode Pengadaan (Excel)",
+        label="📥 Unduh Kertas Kerja PIC Lengkap (Excel - 2 Sheet)",
         data=excel_bytes,
-        file_name=f"Rekap_Metode_{opd_terpilih.replace(' ', '_')}.xlsx",
+        file_name=f"Kertas_Kerja_PIC_{opd_terpilih.replace(' ', '_')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         type="primary",
     )
