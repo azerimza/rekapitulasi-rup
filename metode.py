@@ -467,7 +467,17 @@ def tampilkan_menu_metode():
     list_opd = ["Semua Satuan Kerja"] + sorted(
         [s for s in df_rup['Nama Satuan Kerja'].dropna().unique() if str(s).strip() != '']
     )
-    opd_terpilih = st.sidebar.selectbox("Filter Unit Kerja / OPD:", list_opd, key="filter_metode_opd")
+
+    col_opd, col_tgl = st.columns([2, 1])
+    with col_opd:
+        opd_terpilih = st.selectbox(
+            "🏢 Pilih Perangkat Daerah (OPD):",
+            options=list_opd,
+            index=0,
+            key="filter_metode_opd",
+        )
+    with col_tgl:
+        st.caption(f"Tahun RUP: **{tahun_rup}** | Pemantauan: **{tanggal_pantau}**")
 
     if opd_terpilih != "Semua Satuan Kerja":
         df_rup_v = df_rup[df_rup['Nama Satuan Kerja'] == opd_terpilih].copy()
