@@ -432,7 +432,7 @@ def _tulis_blok_s2(ws, row_start, judul_blok, df_tabel, nama_kolom_label, format
 
 def _buat_excel_lengkap(
     df_cara, df_metode, df_jenis,
-    df_real_sumber, df_real_metode, df_detail_paket,
+    df_real_sumber, df_real_metode,
     opd_terpilih, tahun_rup, total_belanja, tanggal_pantau
 ):
     out = io.BytesIO()
@@ -501,15 +501,6 @@ def _buat_excel_lengkap(
         ws2.set_column(5, 5, 12)
         ws2.set_column(6, 6, 13)
 
-        # --- SHEET 3: DETAIL PAKET ---
-        df_detail_paket.to_excel(writer, sheet_name='Detail_Paket', index=False)
-        ws3 = writer.sheets['Detail_Paket']
-        ws3.set_column(0, 0, 15)
-        ws3.set_column(1, 1, 45)
-        ws3.set_column(2, 5, 22)
-        ws3.set_column(6, 7, 18)
-        ws3.set_column(8, 8, 18)
-
     return out.getvalue()
 
 
@@ -532,7 +523,7 @@ def tampilkan_menu_metode():
     st.title("📊 Kertas Kerja PIC (RUP, Realisasi & Detail Paket)")
     st.write(
         "Unggah berkas **Data Perencanaan (RUP)** dan **Data Realisasi** untuk menghasilkan "
-        "**Kertas Kerja Person In Charge (PIC)** lengkap dalam 3 sheet Excel. "
+        "**Kertas Kerja Person In Charge (PIC)**. "
         "Paket Pengadaan Langsung / Penunjukan Langsung **< Rp 50.000.000** otomatis masuk ke **Pencatatan Non Tender / Manual**."
     )
 
@@ -604,7 +595,7 @@ def tampilkan_menu_metode():
     df_real_sumber = _hitung_realisasi_sumber(df_rup_v, df_real_v)
     df_real_metode = _hitung_realisasi_metode(df_rup_v, df_real_v)
 
-    # Hitung Sheet 3 (Detail Paket)
+    # Hitung Sheet 3 (Detail Paket - tampil di layar saja)
     df_detail_paket = _buat_detail_paket(df_rup_v, df_real_v)
 
     tab1, tab2, tab3 = st.tabs([
@@ -720,11 +711,11 @@ def tampilkan_menu_metode():
     st.divider()
     excel_bytes = _buat_excel_lengkap(
         df_cara, df_metode, df_jenis,
-        df_real_sumber, df_real_metode, df_detail_paket,
+        df_real_sumber, df_real_metode,
         opd_terpilih, tahun_rup, total_belanja, tanggal_pantau
     )
     st.download_button(
-        label="📥 Unduh Kertas Kerja PIC Lengkap (Excel - 3 Sheet)",
+        label="📥 Unduh Kertas Kerja PIC Lengkap (Excel - 2 Sheet)",
         data=excel_bytes,
         file_name=f"Kertas_Kerja_PIC_{opd_terpilih.replace(' ', '_')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
