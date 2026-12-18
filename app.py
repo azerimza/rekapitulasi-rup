@@ -21,7 +21,7 @@ MENU_MAPPING = {
     "📋 Ekstrak & Laporan RUP": tampilkan_menu_laporan,
     "⚖️ Perbandingan OPD": tampilkan_menu_perbandingan,
     "🔄 Rekonsiliasi RUP & Realisasi": tampilkan_menu_rekonsiliasi,
-    "🚨 Teguran OPD": tampilkan_menu_teguran,
+    "🚨 Pemeriksaan PBJ OPD": tampilkan_menu_teguran,
 }
 
 # ==============================================================================
@@ -38,6 +38,7 @@ with st.sidebar:
         index=0
     )
     st.divider()
+    st.caption("✨ Dikembangkan oleh **Reza Saputra Azmi**")
 
 # ==============================================================================
 # EKSEKUSI MENU TERPILIH
