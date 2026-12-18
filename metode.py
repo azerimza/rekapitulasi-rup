@@ -54,7 +54,14 @@ def _rapikan_dataframe(df):
             target = 'Total Nilai (Rp)'
         elif col_clean in ['kode rup', 'rup', 'id rup']:
             target = 'Kode RUP'
-        elif any(k in col_clean for k in ['satuan kerja', 'satker', 'perangkat daerah', 'opd', 'skpd', 'unit kerja', 'instansi']):
+        elif (
+            any(k in col_clean for k in [
+                'nama satuan kerja', 'nama satker', 'nama perangkat daerah',
+                'nama opd', 'nama skpd', 'satuan kerja', 'perangkat daerah',
+                'unit kerja', 'skpd', 'opd', 'instansi'
+            ])
+            and not any(x in col_clean for x in ['kode', 'id ', 'no '])
+        ):
             target = 'Nama Satuan Kerja'
         elif col_clean in ['metode pengadaan', 'metode', 'metode pemilihan']:
             target = 'Metode Pengadaan'
@@ -571,8 +578,12 @@ def tampilkan_menu_metode():
         st.caption(f"Tahun RUP: **{tahun_rup}** | Pemantauan: **{tanggal_pantau}**")
 
     if opd_terpilih != "Semua Satuan Kerja":
-        df_rup_v = df_rup[df_rup['Nama Satuan Kerja'] == opd_terpilih].copy()
-        df_real_v = df_real[df_real['Nama Satuan Kerja'] == opd_terpilih].copy() if df_real is not None else None
+        kunci_opd = opd_terpilih.strip().upper()
+        df_rup_v = df_rup[df_rup['Nama Satuan Kerja'].str.strip().str.upper() == kunci_opd].copy()
+        df_real_v = (
+            df_real[df_real['Nama Satuan Kerja'].str.strip().str.upper() == kunci_opd].copy()
+            if df_real is not None else None
+        )
     else:
         df_rup_v = df_rup.copy()
         df_real_v = df_real.copy() if df_real is not None else None
